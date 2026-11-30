@@ -27,6 +27,81 @@
             var apkAuthToken = null;
             var isApkSessionInitialized = false;
 
+            async function secureStorageSet(key, value) {
+                var plugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SecureStorage;
+                if (!plugin) return;
+                // 1. Probar API de alto nivel del wrapper TypeScript: set(key, value)
+                if (typeof plugin.set === 'function') {
+                    try {
+                        await plugin.set(key, value);
+                        return;
+                    } catch (e) {
+                        // Continuar con fallback a API interna nativa si aplica
+                    }
+                }
+                // 2. Invocación nativa directa en Android KeyStore vía Capacitor Bridge: internalSetItem({ prefixedKey, data })
+                if (typeof plugin.internalSetItem === 'function') {
+                    var prefixedKey = 'capacitor-storage_' + key;
+                    var data = JSON.stringify(value);
+                    await plugin.internalSetItem({ prefixedKey: prefixedKey, data: data });
+                }
+            }
+
+            async function secureStorageGet(key) {
+                var plugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SecureStorage;
+                if (!plugin) return null;
+                // 1. Probar API de alto nivel del wrapper TypeScript: get(key)
+                if (typeof plugin.get === 'function') {
+                    try {
+                        var val = await plugin.get(key);
+                        if (val !== undefined && val !== null) {
+                            if (typeof val === 'string') return val;
+                            if (typeof val === 'object' && val.value) return val.value;
+                            return String(val);
+                        }
+                    } catch (e) {
+                        // Continuar con fallback a API interna nativa si aplica
+                    }
+                }
+                // 2. Invocación nativa directa en Android KeyStore vía Capacitor Bridge: internalGetItem({ prefixedKey })
+                if (typeof plugin.internalGetItem === 'function') {
+                    var prefixedKey = 'capacitor-storage_' + key;
+                    var res = await plugin.internalGetItem({ prefixedKey: prefixedKey });
+                    if (res && res.data) {
+                        try {
+                            var parsed = JSON.parse(res.data);
+                            return typeof parsed === 'string' ? parsed : String(parsed);
+                        } catch (e) {
+                            return String(res.data);
+                        }
+                    }
+                }
+                return null;
+            }
+
+            async function secureStorageRemove(key) {
+                var plugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SecureStorage;
+                if (!plugin) return;
+                // 1. Probar API de alto nivel: remove(key)
+                if (typeof plugin.remove === 'function') {
+                    try {
+                        await plugin.remove(key);
+                        return;
+                    } catch (e) {
+                        // Continuar con fallback a API interna nativa si aplica
+                    }
+                }
+                // 2. Invocación nativa directa en Android KeyStore vía Capacitor Bridge: internalRemoveItem({ prefixedKey })
+                if (typeof plugin.internalRemoveItem === 'function') {
+                    var prefixedKey = 'capacitor-storage_' + key;
+                    await plugin.internalRemoveItem({ prefixedKey: prefixedKey });
+                }
+            }
+
+            window.secureStorageSet = secureStorageSet;
+            window.secureStorageGet = secureStorageGet;
+            window.secureStorageRemove = secureStorageRemove;
+
             window.getApkToken = function() {
                 return apkAuthToken;
             };
@@ -34,15 +109,15 @@
             window.setApkToken = async function(token) {
                 apkAuthToken = token || null;
                 // Persistencia segura exclusivamente en contexto APK mediante Android KeyStore
-                if (isCapacitorApp() && window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SecureStorage) {
+                if (isCapacitorApp()) {
                     try {
                         if (token) {
-                            await window.Capacitor.Plugins.SecureStorage.set({ key: 'auth_token', value: token });
+                            await secureStorageSet('auth_token', token);
                         } else {
-                            await window.Capacitor.Plugins.SecureStorage.remove({ key: 'auth_token' });
+                            await secureStorageRemove('auth_token');
                         }
                     } catch (e) {
-                        console.warn('[SecureStorage] Error actualizando token seguro:', e);
+                        console.warn('[SecureStorage] Error actualizando token seguro en Android KeyStore:', e);
                     }
                 }
             };
@@ -50,11 +125,11 @@
             window.initApkSession = async function() {
                 if (isApkSessionInitialized) return;
                 isApkSessionInitialized = true;
-                if (isCapacitorApp() && window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SecureStorage) {
+                if (isCapacitorApp()) {
                     try {
-                        var res = await window.Capacitor.Plugins.SecureStorage.get({ key: 'auth_token' });
-                        if (res && res.value && typeof res.value === 'string' && res.value.trim().length > 0) {
-                            apkAuthToken = res.value.trim();
+                        var res = await secureStorageGet('auth_token');
+                        if (res && typeof res === 'string' && res.trim().length > 0) {
+                            apkAuthToken = res.trim();
                         }
                     } catch (e) {
                         // Clave no existe o primer arranque

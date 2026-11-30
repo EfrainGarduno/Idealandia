@@ -268,8 +268,11 @@ async function runTests() {
     assert.ok(indexHtml.includes('window.isCapacitorApp'), 'index.html debe definir window.isCapacitorApp');
     assert.ok(indexHtml.includes('window.getApkToken'), 'index.html debe definir window.getApkToken');
     assert.ok(indexHtml.includes('window.setApkToken'), 'index.html debe definir window.setApkToken');
+    assert.ok(indexHtml.includes('window.secureStorageSet'), 'index.html debe definir window.secureStorageSet');
+    assert.ok(indexHtml.includes('window.secureStorageGet'), 'index.html debe definir window.secureStorageGet');
+    assert.ok(indexHtml.includes('window.secureStorageRemove'), 'index.html debe definir window.secureStorageRemove');
     assert.ok(indexHtml.includes('https://idealandia.com.mx'), 'index.html debe apuntar a https://idealandia.com.mx en Capacitor');
-    console.log('  ✓ Interceptor controlado integrado en <head> de index.html');
+    console.log('  ✓ Interceptor controlado y helpers de Secure Storage integrados en <head> de index.html');
 
     // -------------------------------------------------------------
     // PRUEBA 4: Verificación del paquete www/
