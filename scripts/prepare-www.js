@@ -131,7 +131,13 @@ function prepareWww() {
     const libDest = path.join(WWW_DIR, 'vendor', 'libphonenumber-js', 'libphonenumber-js.min.js');
     copyFileSafe(libSrc, libDest);
 
-    // 6. Verificación de seguridad
+    // 6. Copiar bundle oficial de Secure Storage (API pública)
+    console.log('\nCopiando bundle oficial de Secure Storage:');
+    const secureStorageSrc = path.join(ROOT_DIR, 'vendor', 'capacitor-secure-storage', 'capacitor-secure-storage.js');
+    const secureStorageDest = path.join(WWW_DIR, 'vendor', 'capacitor-secure-storage', 'capacitor-secure-storage.js');
+    copyFileSafe(secureStorageSrc, secureStorageDest);
+
+    // 7. Verificación de seguridad
     console.log('\nEjecutando verificación de seguridad en www/...');
     verifyNoSecrets(WWW_DIR);
 

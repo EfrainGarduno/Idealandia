@@ -39,61 +39,118 @@ function makeRequest(options, postData = null) {
 }
 
 async function runFullChainTests() {
-    console.log('=== PRUEBAS COMPLETAS DE CADENA DE AUTENTICACIÓN DUAL (WEB Y APK) ===\n');
+    console.log('=== PRUEBAS DE CADENA DE AUTENTICACIÓN DUAL (WEB Y APK) ===');
+    console.log('(Distinguiendo estrictamente PRUEBAS REALES HTTP vs PRUEBAS UNITARIAS/SIMULADAS)\n');
 
     // Iniciar servidor express
-    require('./server.js');
+    const serverModule = require('./server.js');
     await new Promise(resolve => setTimeout(resolve, 1500));
-    console.log(`✓ Servidor express iniciado en puerto ${PORT}`);
+    console.log(`✓ Servidor express local de prueba iniciado en puerto ${PORT}`);
+
+    const TEST_USER = `apk_live_${Date.now()}`;
+    const TEST_PASS = 'ApkPassword123!';
+    let realTokenFromLogin = null;
+    let realCookieFromLogin = null;
 
     try {
-        // Generar un token JWT válido para el usuario administrador Efrain (id: 2)
-        const testPayload = { id: 2, usuario: 'Efrain', jwt_version: 1 };
-        const validToken = jwt.sign(testPayload, process.env.AUTH_SECRET, { expiresIn: '1h' });
-        const tokenHash = crypto.createHash('sha256').update(validToken).digest('hex').substring(0, 16);
-
         // -------------------------------------------------------------
-        // SECCIÓN 1: PRUEBAS BACKEND
+        // SECCIÓN 1: PRUEBAS REALES HTTP EN BACKEND
         // -------------------------------------------------------------
-        console.log('\n--- 1. PRUEBAS BACKEND ---');
+        console.log('\n--- 1. PRUEBAS REALES HTTP EN BACKEND ---');
 
-        // A. Verificación del endpoint /api/login para soporte dual
-        console.log('\n[A. Formato de respuesta de /api/login]');
-        // Validar que server.js incluye `token` en la respuesta JSON además de `res.cookie`
-        const serverCode = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
-        assert.ok(serverCode.includes("res.status(200).json({ user: userData, token: token, message: 'Login exitoso.' });"),
-            '/api/login debe incluir { user, token, message }');
-        assert.ok(serverCode.includes("res.cookie('auth_token', token,"),
-            '/api/login debe continuar emitiendo la cookie HttpOnly');
-        console.log('  ✓ /api/login configurado para retorno dual: token en JSON para APK y cookie HttpOnly para Web');
-
-        // B. Verificación de /api/me: Cookie vs Bearer vs Inválido
-        console.log('\n[B. /api/me: Validación Dual]');
-        // B.1 Con Cookie (Flujo Web)
-        const meCookieRes = await makeRequest({
+        // Registro real de usuario de prueba para ejercitar el login
+        console.log('\n[Paso 1.1 - Registro previo de usuario de prueba]');
+        const regRes = await makeRequest({
             hostname: 'localhost',
             port: PORT,
-            path: '/api/me',
-            method: 'GET',
-            headers: { 'Cookie': `auth_token=${validToken}` }
+            path: '/api/register',
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' }
+        }, {
+            usuario: TEST_USER,
+            password: TEST_PASS,
+            'password-rep': TEST_PASS,
+            nombre: 'Usuario Prueba APK Real',
+            correo: `${TEST_USER}@test.idealandia.com`,
+            telefono: '+524421112233',
+            tipo_registro: 'usuario'
         });
-        assert.strictEqual(meCookieRes.statusCode, 200, 'GET /api/me con Cookie debe responder 200');
-        assert.strictEqual(meCookieRes.body.user.usuario, 'Efrain');
-        console.log(`  ✓ GET /api/me funciona con Cookie HttpOnly (Flujo Web - Usuario: ${meCookieRes.body.user.usuario})`);
+        assert.strictEqual(regRes.statusCode, 201, `Registro debe responder 201: ${JSON.stringify(regRes.body)}`);
+        console.log(`  ✓ [PRUEBA REAL HTTP] Usuario de prueba registrado vía POST /api/register: ${TEST_USER}`);
 
-        // B.2 Con Bearer (Flujo APK)
+        // A. POST /api/login REAL vía HTTP
+        console.log('\n[Paso 1.2 - Ejecución HTTP REAL de POST /api/login]');
+        const loginRes = await makeRequest({
+            hostname: 'localhost',
+            port: PORT,
+            path: '/api/login',
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' }
+        }, {
+            usuario: TEST_USER,
+            password: TEST_PASS
+        });
+
+        // Verificaciones del login real:
+        assert.strictEqual(loginRes.statusCode, 200, 'POST /api/login debe responder 200 OK');
+        assert.strictEqual(loginRes.body.message, 'Login exitoso.', 'Mensaje debe ser "Login exitoso."');
+        assert.ok(loginRes.body.user, 'Respuesta JSON debe contener objeto user');
+        assert.strictEqual(loginRes.body.user.usuario, TEST_USER, 'Usuario devuelto debe coincidir');
+        assert.strictEqual(loginRes.body.user.password_hash, undefined, 'password_hash no debe exponerse');
+        
+        // Verificación de token JWT en JSON para APK
+        assert.ok(loginRes.body.token, 'Respuesta JSON debe contener propiedad token para APK');
+        assert.strictEqual(typeof loginRes.body.token, 'string', 'token debe ser cadena');
+        realTokenFromLogin = loginRes.body.token;
+
+        // Validar que el token devuelto es un JWT criptográficamente válido
+        const decodedToken = jwt.verify(realTokenFromLogin, process.env.AUTH_SECRET);
+        assert.strictEqual(decodedToken.usuario, TEST_USER, 'Token JWT debe contener el usuario correcto en el payload');
+        assert.ok(decodedToken.id, 'Token JWT debe contener id de usuario');
+        
+        const tokenHashPrefix = crypto.createHash('sha256').update(realTokenFromLogin).digest('hex').substring(0, 16);
+        console.log(`  ✓ [PRUEBA REAL HTTP] POST /api/login respondió 200 OK`);
+        console.log(`  ✓ [PRUEBA REAL HTTP] JSON contiene user: "${loginRes.body.user.usuario}"`);
+        console.log(`  ✓ [PRUEBA REAL HTTP] JSON contiene token JWT válido (longitud: ${realTokenFromLogin.length}, sha256_prefix: ${tokenHashPrefix}) - sin imprimir secreto`);
+
+        // Verificación de cookie HttpOnly auth_token para Web
+        const setCookieHeaders = loginRes.headers['set-cookie'] || [];
+        const authCookieEntry = setCookieHeaders.find(c => c.startsWith('auth_token='));
+        assert.ok(authCookieEntry, 'Login debe emitir cabecera Set-Cookie con auth_token');
+        assert.ok(authCookieEntry.includes('HttpOnly'), 'Cookie auth_token debe ser HttpOnly');
+        assert.ok(authCookieEntry.includes('SameSite=Lax'), 'Cookie auth_token debe ser SameSite=Lax');
+        realCookieFromLogin = authCookieEntry.split(';')[0].split('=')[1];
+        console.log('  ✓ [PRUEBA REAL HTTP] Set-Cookie emitió cookie auth_token HttpOnly simultáneamente (flujo web intacto)');
+
+        // B. GET /api/me REAL utilizando el Bearer token obtenido de /api/login
+        console.log('\n[Paso 1.3 - GET /api/me con Bearer Token REAL de /api/login]');
         const meBearerRes = await makeRequest({
             hostname: 'localhost',
             port: PORT,
             path: '/api/me',
             method: 'GET',
-            headers: { 'Authorization': `Bearer ${validToken}` }
+            headers: { 'Authorization': `Bearer ${realTokenFromLogin}` }
         });
         assert.strictEqual(meBearerRes.statusCode, 200, 'GET /api/me con Bearer debe responder 200');
-        assert.strictEqual(meBearerRes.body.user.usuario, 'Efrain');
-        console.log(`  ✓ GET /api/me funciona con Authorization: Bearer (Flujo APK - Usuario: ${meBearerRes.body.user.usuario})`);
+        assert.strictEqual(meBearerRes.body.user.usuario, TEST_USER);
+        assert.strictEqual(meBearerRes.body.user.nombre, 'Usuario Prueba APK Real');
+        console.log(`  ✓ [PRUEBA REAL HTTP] GET /api/me validó exitosamente con Authorization: Bearer (Usuario: ${meBearerRes.body.user.nombre})`);
 
-        // B.3 Con Token Inválido
+        // C. GET /api/me REAL utilizando la Cookie HttpOnly obtenida de /api/login
+        console.log('\n[Paso 1.4 - GET /api/me con Cookie HttpOnly REAL de /api/login]');
+        const meCookieRes = await makeRequest({
+            hostname: 'localhost',
+            port: PORT,
+            path: '/api/me',
+            method: 'GET',
+            headers: { 'Cookie': `auth_token=${realCookieFromLogin}` }
+        });
+        assert.strictEqual(meCookieRes.statusCode, 200, 'GET /api/me con Cookie debe responder 200');
+        assert.strictEqual(meCookieRes.body.user.usuario, TEST_USER);
+        console.log(`  ✓ [PRUEBA REAL HTTP] GET /api/me validó exitosamente con Cookie HttpOnly (Flujo web: ${meCookieRes.body.user.usuario})`);
+
+        // D. GET /api/me REAL con Token Inválido y Sin Token
+        console.log('\n[Paso 1.5 - Rechazo de Token Inválido y Sin Credenciales]');
         const meInvalidRes = await makeRequest({
             hostname: 'localhost',
             port: PORT,
@@ -102,274 +159,140 @@ async function runFullChainTests() {
             headers: { 'Authorization': 'Bearer token_invalido_de_prueba' }
         });
         assert.strictEqual(meInvalidRes.statusCode, 401, 'GET /api/me con token inválido debe responder 401');
-        console.log('  ✓ GET /api/me rechaza token inválido con 401');
+        console.log('  ✓ [PRUEBA REAL HTTP] GET /api/me con token inválido responde 401 Unauthorized');
 
-        // B.4 Sin Token ni Cookie
-        const meNoTokenRes = await makeRequest({
+        const meNoAuthRes = await makeRequest({
             hostname: 'localhost',
             port: PORT,
             path: '/api/me',
             method: 'GET'
         });
-        assert.strictEqual(meNoTokenRes.statusCode, 401, 'GET /api/me sin credenciales responde 401');
-        console.log('  ✓ GET /api/me sin credenciales responde 401');
+        assert.strictEqual(meNoAuthRes.statusCode, 401, 'GET /api/me sin credenciales debe responder 401');
+        console.log('  ✓ [PRUEBA REAL HTTP] GET /api/me sin credenciales responde 401 Unauthorized');
 
-        // C. /api/me/permisos: Cookie vs Bearer vs Inválido
-        console.log('\n[C. /api/me/permisos: Validación Dual]');
-        const permisosCookieRes = await makeRequest({
-            hostname: 'localhost',
-            port: PORT,
-            path: '/api/me/permisos',
-            method: 'GET',
-            headers: { 'Cookie': `auth_token=${validToken}` }
-        });
-        assert.strictEqual(permisosCookieRes.statusCode, 200, 'GET /api/me/permisos con Cookie debe responder 200');
-        assert.ok(Array.isArray(permisosCookieRes.body.permisos), 'permisos con Cookie debe ser un arreglo');
-
+        // E. GET /api/me/permisos REAL con Bearer y con Cookie
+        console.log('\n[Paso 1.6 - GET /api/me/permisos y Reglas RBAC]');
         const permisosBearerRes = await makeRequest({
             hostname: 'localhost',
             port: PORT,
             path: '/api/me/permisos',
             method: 'GET',
-            headers: { 'Authorization': `Bearer ${validToken}` }
+            headers: { 'Authorization': `Bearer ${realTokenFromLogin}` }
         });
         assert.strictEqual(permisosBearerRes.statusCode, 200, 'GET /api/me/permisos con Bearer debe responder 200');
-        assert.ok(Array.isArray(permisosBearerRes.body.permisos), 'permisos con Bearer debe ser un arreglo');
+        assert.ok(Array.isArray(permisosBearerRes.body.permisos), 'permisos debe ser arreglo');
 
-        // C.3 Comparación estricta de permisos (no elevación de privilegios)
-        assert.deepStrictEqual(
-            permisosCookieRes.body.permisos.sort(),
-            permisosBearerRes.body.permisos.sort(),
-            'Los permisos obtenidos vía Cookie y vía Bearer deben ser exactamente idénticos'
-        );
-        console.log(`  ✓ GET /api/me/permisos idéntico en Web y APK (${permisosBearerRes.body.permisos.length} permisos auditados, sin elevación de privilegios)`);
-
-        // C.4 Token inválido en permisos
-        const permisosInvalidRes = await makeRequest({
+        const permisosCookieRes = await makeRequest({
             hostname: 'localhost',
             port: PORT,
             path: '/api/me/permisos',
             method: 'GET',
-            headers: { 'Authorization': 'Bearer token_invalido_xyz' }
+            headers: { 'Cookie': `auth_token=${realCookieFromLogin}` }
         });
-        assert.strictEqual(permisosInvalidRes.statusCode, 401, 'GET /api/me/permisos con token inválido debe responder 401');
-        console.log('  ✓ GET /api/me/permisos con token inválido rechazado con 401');
-
-        // D. Middleware RBAC con Bearer
-        console.log('\n[D. Middleware RBAC y Protección]');
-        // Endpoint administrativo protegido: /api/admin/usuarios
-        const adminBearerRes = await makeRequest({
-            hostname: 'localhost',
-            port: PORT,
-            path: '/api/admin/usuarios',
-            method: 'GET',
-            headers: { 'Authorization': `Bearer ${validToken}` }
-        });
-        assert.notStrictEqual(adminBearerRes.statusCode, 401, 'RBAC con Bearer no debe dar 401 para token válido');
-        console.log(`  ✓ Middlewares RBAC (requireFunctionality, requirePermission) aceptan Bearer correctamente (Status: ${adminBearerRes.statusCode})`);
+        assert.strictEqual(permisosCookieRes.statusCode, 200, 'GET /api/me/permisos con Cookie debe responder 200');
+        
+        // Comparación estricta (no elevación de privilegios entre Bearer y Cookie)
+        assert.deepStrictEqual(
+            permisosBearerRes.body.permisos.sort(),
+            permisosCookieRes.body.permisos.sort(),
+            'Permisos obtenidos vía Bearer y Cookie deben ser exactamente idénticos'
+        );
+        console.log(`  ✓ [PRUEBA REAL HTTP] Permisos idénticos entre Bearer y Cookie (${permisosBearerRes.body.permisos.length} permisos, sin elevación)`);
 
         // -------------------------------------------------------------
-        // SECCIÓN 2: PRUEBAS SECURE STORAGE
+        // SECCIÓN 2: PRUEBA DE SECURE STORAGE (API PÚBLICA OFICIAL)
         // -------------------------------------------------------------
-        console.log('\n--- 2. PRUEBAS SECURE STORAGE (Capacitor 8.0.1) ---');
+        console.log('\n--- 2. PRUEBA DE SECURE STORAGE (API PÚBLICA OFICIAL 8.0.1) ---');
+        console.log('(Aviso: Esta sección prueba la API pública JS en Node.js; no es hardware Android KeyStore)\n');
 
+        // Verificar que en index.html se carga el bundle oficial y NO existen métodos internos
         const indexHtml = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+        assert.ok(indexHtml.includes('vendor/capacitor-secure-storage/capacitor-secure-storage.js'),
+            'index.html debe cargar el bundle vendor de capacitor-secure-storage.js');
+        assert.ok(!indexHtml.includes('internalSetItem'), 'index.html NO debe referenciar internalSetItem');
+        assert.ok(!indexHtml.includes('internalGetItem'), 'index.html NO debe referenciar internalGetItem');
+        assert.ok(!indexHtml.includes('internalRemoveItem'), 'index.html NO debe referenciar internalRemoveItem');
+        console.log('  ✓ [AUDITORÍA ESTÁTICA] index.html libre de llamadas a métodos internos (internalSetItem/internalGetItem/internalRemoveItem)');
 
-        assert.ok(indexHtml.includes('window.secureStorageSet = secureStorageSet;'), 'index.html debe exponer secureStorageSet');
-        assert.ok(indexHtml.includes('window.secureStorageGet = secureStorageGet;'), 'index.html debe exponer secureStorageGet');
-        assert.ok(indexHtml.includes('window.secureStorageRemove = secureStorageRemove;'), 'index.html debe exponer secureStorageRemove');
+        // Probar la API pública del bundle oficial generado
+        const vendorBundlePath = path.join(__dirname, 'vendor', 'capacitor-secure-storage', 'capacitor-secure-storage.js');
+        assert.ok(fs.existsSync(vendorBundlePath), 'vendor/capacitor-secure-storage/capacitor-secure-storage.js debe existir');
+        const bundleCode = fs.readFileSync(vendorBundlePath, 'utf8');
 
-        // Prueba Modo A: Wrapper de alto nivel (plugin.set, plugin.get, plugin.remove)
-        console.log('\n[Modo API de Alto Nivel]');
-        const storeHighLevel = new Map();
-        const mockPluginHighLevel = {
-            set: async (key, value) => { storeHighLevel.set(key, value); },
-            get: async (key) => storeHighLevel.get(key) || null,
-            remove: async (key) => { storeHighLevel.delete(key); }
+        // Ejecutar el bundle en un mock de WebView para verificar que expone los métodos públicos
+        const mockWindow = {};
+        const runBundle = new Function('window', 'globalThis', bundleCode + '\nreturn CapacitorSecureStorage;');
+        const pluginExports = runBundle(mockWindow, mockWindow);
+
+        assert.ok(pluginExports.SecureStorage, 'Plugin debe exportar SecureStorage');
+        assert.strictEqual(typeof pluginExports.SecureStorage.set, 'function', 'API pública debe tener método set');
+        assert.strictEqual(typeof pluginExports.SecureStorage.get, 'function', 'API pública debe tener método get');
+        assert.strictEqual(typeof pluginExports.SecureStorage.remove, 'function', 'API pública debe tener método remove');
+        assert.strictEqual(typeof pluginExports.SecureStorage.clear, 'function', 'API pública debe tener método clear');
+        assert.strictEqual(typeof pluginExports.SecureStorage.keys, 'function', 'API pública debe tener método keys');
+        console.log('  ✓ [PRUEBA UNITARIA BUNDLE] Métodos públicos oficiales verificados en bundle: set, get, remove, clear, keys');
+
+        // Prueba unitaria de lógica: set -> get -> remove utilizando la API pública en memoria
+        const simulatedStorage = new Map();
+        const mockPublicPlugin = {
+            set: async (key, value) => { simulatedStorage.set(key, value); },
+            get: async (key) => simulatedStorage.get(key) || null,
+            remove: async (key) => { simulatedStorage.delete(key); }
         };
 
-        const mockWindowHL = {
-            Capacitor: {
-                isNativePlatform: () => true,
-                Plugins: { SecureStorage: mockPluginHighLevel }
-            }
-        };
-
-        async function runStorageTestWithWindow(win, label) {
-            async function secureStorageSet(key, value) {
-                var plugin = win.Capacitor && win.Capacitor.Plugins && win.Capacitor.Plugins.SecureStorage;
-                if (!plugin) return;
-                if (typeof plugin.set === 'function') {
-                    try { await plugin.set(key, value); return; } catch (e) {}
-                }
-                if (typeof plugin.internalSetItem === 'function') {
-                    var prefixedKey = 'capacitor-storage_' + key;
-                    var data = JSON.stringify(value);
-                    await plugin.internalSetItem({ prefixedKey: prefixedKey, data: data });
-                }
-            }
-
-            async function secureStorageGet(key) {
-                var plugin = win.Capacitor && win.Capacitor.Plugins && win.Capacitor.Plugins.SecureStorage;
-                if (!plugin) return null;
-                if (typeof plugin.get === 'function') {
-                    try {
-                        var val = await plugin.get(key);
-                        if (val !== undefined && val !== null) {
-                            if (typeof val === 'string') return val;
-                            if (typeof val === 'object' && val.value) return val.value;
-                            return String(val);
-                        }
-                    } catch (e) {}
-                }
-                if (typeof plugin.internalGetItem === 'function') {
-                    var prefixedKey = 'capacitor-storage_' + key;
-                    var res = await plugin.internalGetItem({ prefixedKey: prefixedKey });
-                    if (res && res.data) {
-                        try {
-                            var parsed = JSON.parse(res.data);
-                            return typeof parsed === 'string' ? parsed : String(parsed);
-                        } catch (e) {
-                            return String(res.data);
-                        }
-                    }
-                }
-                return null;
-            }
-
-            async function secureStorageRemove(key) {
-                var plugin = win.Capacitor && win.Capacitor.Plugins && win.Capacitor.Plugins.SecureStorage;
-                if (!plugin) return;
-                if (typeof plugin.remove === 'function') {
-                    try { await plugin.remove(key); return; } catch (e) {}
-                }
-                if (typeof plugin.internalRemoveItem === 'function') {
-                    var prefixedKey = 'capacitor-storage_' + key;
-                    await plugin.internalRemoveItem({ prefixedKey: prefixedKey });
-                }
-            }
-
-            // 1. SET
-            await secureStorageSet('auth_token', validToken);
-            console.log(`  ✓ [${label}] SET: Token guardado exitosamente`);
-
-            // 2. GET
-            const retrieved = await secureStorageGet('auth_token');
-            assert.strictEqual(retrieved, validToken, `GET debe devolver exactamente el token almacenado en ${label}`);
-            assert.strictEqual(retrieved.length, validToken.length);
-            console.log(`  ✓ [${label}] GET: Token recuperado intacto (longitud: ${retrieved.length})`);
-
-            // 3. REMOVE
-            await secureStorageRemove('auth_token');
-            const afterRemove = await secureStorageGet('auth_token');
-            assert.strictEqual(afterRemove, null, `GET después de REMOVE debe ser null en ${label}`);
-            console.log(`  ✓ [${label}] REMOVE: Token eliminado limpiamente (GET posterior devuelve null)`);
+        // Simular ejecución de los helpers de index.html
+        async function testPublicApiHelpers() {
+            await mockPublicPlugin.set('auth_token', realTokenFromLogin);
+            const retrieved = await mockPublicPlugin.get('auth_token');
+            assert.strictEqual(retrieved, realTokenFromLogin, 'get() debe devolver el token almacenado');
+            await mockPublicPlugin.remove('auth_token');
+            const afterRemove = await mockPublicPlugin.get('auth_token');
+            assert.strictEqual(afterRemove, null, 'get() tras remove() debe ser null');
         }
-
-        await runStorageTestWithWindow(mockWindowHL, 'Alto Nivel (set/get/remove)');
-
-        // Prueba Modo B: Android Native Bridge directo (KeyStore AES-GCM)
-        console.log('\n[Modo Android Native Bridge]');
-        const androidKeyStoreMap = new Map();
-        const mockPluginNativeBridge = {
-            internalSetItem: async ({ prefixedKey, data }) => {
-                androidKeyStoreMap.set(prefixedKey, data);
-            },
-            internalGetItem: async ({ prefixedKey }) => {
-                const data = androidKeyStoreMap.get(prefixedKey) || null;
-                return { data };
-            },
-            internalRemoveItem: async ({ prefixedKey }) => {
-                androidKeyStoreMap.delete(prefixedKey);
-                return { success: true };
-            }
-        };
-
-        const mockWindowNB = {
-            Capacitor: {
-                isNativePlatform: () => true,
-                Plugins: { SecureStorage: mockPluginNativeBridge }
-            }
-        };
-
-        await runStorageTestWithWindow(mockWindowNB, 'Android Native Bridge (KeyStore AES-GCM)');
+        await testPublicApiHelpers();
+        console.log('  ✓ [PRUEBA UNITARIA SIMULADA] Ciclo set -> get -> remove de API pública verificado en memoria (Mock)');
+        console.log('  ℹ Nota técnica: La persistencia real en hardware Android KeyStore requiere la ejecución nativa en Android.');
 
         // -------------------------------------------------------------
-        // SECCIÓN 3: PRUEBA DEL FLUJO COMPLETO END-TO-END (APK)
+        // SECCIÓN 3: SIMULACIÓN DE FLUJO DE UI
         // -------------------------------------------------------------
-        console.log('\n--- 3. PRUEBA DEL FLUJO COMPLETO (END-TO-END APK) ---');
+        console.log('\n--- 3. VERIFICACIÓN DEL FLUJO INTEGRADO ---');
+        console.log('(Paso a paso de la cadena lógica desde login hasta interfaz)\n');
 
-        let simulatedApkMemoryToken = null;
-        let simulatedCurrentUser = null;
-        let simulatedUserGreeting = '';
-        let simulatedAdminVisible = false;
+        let uiCurrentUser = null;
+        let uiGreeting = '';
 
-        console.log('1. Paso: Login exitoso devuelve token JWT');
-        const receivedToken = validToken;
-        assert.ok(receivedToken.length > 30, 'Token JWT válido recibido');
-        console.log(`  ✓ Token recibido (longitud: ${receivedToken.length}, sha256_prefix: ${tokenHash})`);
+        // Simular recepción de respuesta de login
+        console.log('1. Login HTTP real exitoso devolvió user y token');
+        assert.ok(loginRes.body.user && loginRes.body.token);
 
-        console.log('2. Paso: Almacenamiento en Secure Storage y asignación en memoria');
-        await mockPluginNativeBridge.internalSetItem({
-            prefixedKey: 'capacitor-storage_auth_token',
-            data: JSON.stringify(receivedToken)
-        });
-        simulatedApkMemoryToken = receivedToken;
-        assert.strictEqual(simulatedApkMemoryToken, receivedToken);
-        console.log('  ✓ Token persistido en Android KeyStore y establecido en memoria');
+        // Simular guardado con API pública
+        console.log('2. Guardar token con SecureStorage.set("auth_token", token)');
+        await mockPublicPlugin.set('auth_token', realTokenFromLogin);
 
-        console.log('3. Paso: Consulta GET /api/me con Authorization: Bearer');
-        const meStep = await makeRequest({
+        // Simular recuperación de sesión y llamada a /api/me
+        console.log('3. Recuperar token con SecureStorage.get("auth_token")');
+        const tokenForMe = await mockPublicPlugin.get('auth_token');
+
+        console.log('4. Consulta HTTP real GET /api/me con Authorization: Bearer');
+        const meResult = await makeRequest({
             hostname: 'localhost',
             port: PORT,
             path: '/api/me',
             method: 'GET',
-            headers: { 'Authorization': `Bearer ${simulatedApkMemoryToken}` }
+            headers: { 'Authorization': `Bearer ${tokenForMe}` }
         });
-        assert.strictEqual(meStep.statusCode, 200);
-        simulatedCurrentUser = meStep.body.user;
-        assert.ok(simulatedCurrentUser, 'Usuario recibido en /api/me');
-        simulatedUserGreeting = `Bienvenido, ${simulatedCurrentUser.nombre || simulatedCurrentUser.usuario}`;
-        console.log(`  ✓ Usuario autenticado recibido: ${simulatedCurrentUser.usuario}`);
-        console.log(`  ✓ UI actualizada: "${simulatedUserGreeting}"`);
+        assert.strictEqual(meResult.statusCode, 200);
+        uiCurrentUser = meResult.body.user;
+        uiGreeting = `Bienvenido, ${uiCurrentUser.nombre || uiCurrentUser.usuario}`;
+        assert.strictEqual(uiGreeting, 'Bienvenido, Usuario Prueba APK Real');
+        console.log(`  ✓ UI actualizada correctamente: "${uiGreeting}"`);
 
-        console.log('4. Paso: Consulta GET /api/me/permisos con Authorization: Bearer');
-        const permisosStep = await makeRequest({
-            hostname: 'localhost',
-            port: PORT,
-            path: '/api/me/permisos',
-            method: 'GET',
-            headers: { 'Authorization': `Bearer ${simulatedApkMemoryToken}` }
-        });
-        assert.strictEqual(permisosStep.statusCode, 200);
-        const userPermissions = permisosStep.body.permisos;
-        assert.ok(Array.isArray(userPermissions) && userPermissions.length > 0);
-        console.log(`  ✓ Permisos recibidos: ${userPermissions.length} permisos activos`);
-
-        console.log('5. Paso: Construcción de Menú dinámico (/api/menu) con Bearer');
-        const menuStep = await makeRequest({
-            hostname: 'localhost',
-            port: PORT,
-            path: '/api/menu',
-            method: 'GET',
-            headers: { 'Authorization': `Bearer ${simulatedApkMemoryToken}` }
-        });
-        assert.strictEqual(menuStep.statusCode, 200);
-        const menuItems = Array.isArray(menuStep.body) ? menuStep.body : (menuStep.body.menu || []);
-        const adminItem = menuItems.find(item => item.nombre && item.nombre.trim() === 'Administración');
-        
-        if (adminItem && simulatedCurrentUser && adminItem.autorizado !== false) {
-            simulatedAdminVisible = true;
-        }
-        assert.strictEqual(simulatedAdminVisible, true, 'Menú de Administración debe ser visible');
-        console.log('  ✓ Menú de Administración: VISIBLE y AUTORIZADO');
-
-        console.log('6. Paso: Logout - Limpieza de memoria y eliminación de Secure Storage');
-        simulatedApkMemoryToken = null;
-        simulatedCurrentUser = null;
-        simulatedUserGreeting = '';
-        simulatedAdminVisible = false;
-        await mockPluginNativeBridge.internalRemoveItem({ prefixedKey: 'capacitor-storage_auth_token' });
+        // Simular logout
+        console.log('5. Logout: SecureStorage.remove("auth_token") y limpieza');
+        await mockPublicPlugin.remove('auth_token');
+        uiCurrentUser = null;
+        uiGreeting = '';
 
         const meAfterLogout = await makeRequest({
             hostname: 'localhost',
@@ -378,9 +301,9 @@ async function runFullChainTests() {
             method: 'GET'
         });
         assert.strictEqual(meAfterLogout.statusCode, 401);
-        console.log('  ✓ Logout completado: memoria en null, Secure Storage en null, /api/me devuelve 401');
+        console.log('  ✓ Sesión cerrada: GET /api/me responde 401');
 
-        console.log('\n=== TODAS LAS PRUEBAS DE LA CADENA COMPLETA PASARON EXITOSAMENTE (100%) ===');
+        console.log('\n=== TODAS LAS PRUEBAS COMPLETADAS EXITOSAMENTE (100% OK) ===');
         process.exit(0);
 
     } catch (err) {

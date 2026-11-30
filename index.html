@@ -20,6 +20,9 @@
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="universo_creativo.css">
 
+    <!-- Bundle oficial de almacenamiento seguro para contexto Capacitor (API pública) -->
+    <script src="vendor/capacitor-secure-storage/capacitor-secure-storage.js"></script>
+
     <!-- Configuración e interceptor de API para compatibilidad Web y APK Capacitor -->
     <script>
         (function() {
@@ -27,75 +30,40 @@
             var apkAuthToken = null;
             var isApkSessionInitialized = false;
 
+            function getSecureStoragePlugin() {
+                if (typeof window === 'undefined') return null;
+                if (window.CapacitorSecureStorage && window.CapacitorSecureStorage.SecureStorage) {
+                    return window.CapacitorSecureStorage.SecureStorage;
+                }
+                if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SecureStorage) {
+                    return window.Capacitor.Plugins.SecureStorage;
+                }
+                return null;
+            }
+
+            // Exclusivamente API pública oficial de @aparajita/capacitor-secure-storage: set, get, remove
             async function secureStorageSet(key, value) {
-                var plugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SecureStorage;
-                if (!plugin) return;
-                // 1. Probar API de alto nivel del wrapper TypeScript: set(key, value)
-                if (typeof plugin.set === 'function') {
-                    try {
-                        await plugin.set(key, value);
-                        return;
-                    } catch (e) {
-                        // Continuar con fallback a API interna nativa si aplica
-                    }
-                }
-                // 2. Invocación nativa directa en Android KeyStore vía Capacitor Bridge: internalSetItem({ prefixedKey, data })
-                if (typeof plugin.internalSetItem === 'function') {
-                    var prefixedKey = 'capacitor-storage_' + key;
-                    var data = JSON.stringify(value);
-                    await plugin.internalSetItem({ prefixedKey: prefixedKey, data: data });
-                }
+                var plugin = getSecureStoragePlugin();
+                if (!plugin || typeof plugin.set !== 'function') return;
+                await plugin.set(key, value);
             }
 
             async function secureStorageGet(key) {
-                var plugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SecureStorage;
-                if (!plugin) return null;
-                // 1. Probar API de alto nivel del wrapper TypeScript: get(key)
-                if (typeof plugin.get === 'function') {
-                    try {
-                        var val = await plugin.get(key);
-                        if (val !== undefined && val !== null) {
-                            if (typeof val === 'string') return val;
-                            if (typeof val === 'object' && val.value) return val.value;
-                            return String(val);
-                        }
-                    } catch (e) {
-                        // Continuar con fallback a API interna nativa si aplica
-                    }
-                }
-                // 2. Invocación nativa directa en Android KeyStore vía Capacitor Bridge: internalGetItem({ prefixedKey })
-                if (typeof plugin.internalGetItem === 'function') {
-                    var prefixedKey = 'capacitor-storage_' + key;
-                    var res = await plugin.internalGetItem({ prefixedKey: prefixedKey });
-                    if (res && res.data) {
-                        try {
-                            var parsed = JSON.parse(res.data);
-                            return typeof parsed === 'string' ? parsed : String(parsed);
-                        } catch (e) {
-                            return String(res.data);
-                        }
-                    }
+                var plugin = getSecureStoragePlugin();
+                if (!plugin || typeof plugin.get !== 'function') return null;
+                var val = await plugin.get(key);
+                if (val !== undefined && val !== null) {
+                    if (typeof val === 'string') return val;
+                    if (typeof val === 'object' && val.value) return val.value;
+                    return String(val);
                 }
                 return null;
             }
 
             async function secureStorageRemove(key) {
-                var plugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SecureStorage;
-                if (!plugin) return;
-                // 1. Probar API de alto nivel: remove(key)
-                if (typeof plugin.remove === 'function') {
-                    try {
-                        await plugin.remove(key);
-                        return;
-                    } catch (e) {
-                        // Continuar con fallback a API interna nativa si aplica
-                    }
-                }
-                // 2. Invocación nativa directa en Android KeyStore vía Capacitor Bridge: internalRemoveItem({ prefixedKey })
-                if (typeof plugin.internalRemoveItem === 'function') {
-                    var prefixedKey = 'capacitor-storage_' + key;
-                    await plugin.internalRemoveItem({ prefixedKey: prefixedKey });
-                }
+                var plugin = getSecureStoragePlugin();
+                if (!plugin || typeof plugin.remove !== 'function') return;
+                await plugin.remove(key);
             }
 
             window.secureStorageSet = secureStorageSet;
