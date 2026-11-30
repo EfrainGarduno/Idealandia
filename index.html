@@ -20,10 +20,130 @@
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="universo_creativo.css">
 
+    <!-- Configuración e interceptor de API para compatibilidad Web y APK Capacitor -->
+    <script>
+        (function() {
+            var originalFetch = window.fetch;
+            var apkAuthToken = null;
+            var isApkSessionInitialized = false;
+
+            window.getApkToken = function() {
+                return apkAuthToken;
+            };
+
+            window.setApkToken = async function(token) {
+                apkAuthToken = token || null;
+                // Persistencia segura exclusivamente en contexto APK mediante Android KeyStore
+                if (isCapacitorApp() && window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SecureStorage) {
+                    try {
+                        if (token) {
+                            await window.Capacitor.Plugins.SecureStorage.set({ key: 'auth_token', value: token });
+                        } else {
+                            await window.Capacitor.Plugins.SecureStorage.remove({ key: 'auth_token' });
+                        }
+                    } catch (e) {
+                        console.warn('[SecureStorage] Error actualizando token seguro:', e);
+                    }
+                }
+            };
+
+            window.initApkSession = async function() {
+                if (isApkSessionInitialized) return;
+                isApkSessionInitialized = true;
+                if (isCapacitorApp() && window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SecureStorage) {
+                    try {
+                        var res = await window.Capacitor.Plugins.SecureStorage.get({ key: 'auth_token' });
+                        if (res && res.value && typeof res.value === 'string' && res.value.trim().length > 0) {
+                            apkAuthToken = res.value.trim();
+                        }
+                    } catch (e) {
+                        // Clave no existe o primer arranque
+                    }
+                }
+            };
+
+            function isCapacitorApp() {
+                if (typeof window === 'undefined') return false;
+                if (window.Capacitor) {
+                    if (typeof window.Capacitor.isNativePlatform === 'function') {
+                        return window.Capacitor.isNativePlatform();
+                    }
+                    if (window.Capacitor.platform && window.Capacitor.platform !== 'web') {
+                        return true;
+                    }
+                }
+                var proto = window.location.protocol;
+                if (proto === 'capacitor:' || proto === 'ionic:') {
+                    return true;
+                }
+                if (proto === 'https:' && window.location.hostname === 'localhost' && (!window.location.port || window.location.port === '')) {
+                    return true;
+                }
+                return false;
+            }
+
+            window.isCapacitorApp = isCapacitorApp;
+            window.IDEALANDIA_API_BASE_URL = isCapacitorApp() ? 'https://idealandia.com.mx' : '';
+
+            if (originalFetch) {
+                window.fetch = function(input, init) {
+                    var inCapacitor = isCapacitorApp();
+                    var url = null;
+
+                    if (typeof input === 'string') {
+                        url = input;
+                    } else if (input && typeof input === 'object' && input.url) {
+                        url = input.url;
+                    }
+
+                    var isRelativeApi = typeof url === 'string' && (url.indexOf('/api/') === 0 || url === '/api');
+
+                    // En navegador web normal o llamadas no-API (archivos locales, CDNs, etc.):
+                    // Preservar exactamente el comportamiento nativo original
+                    if (!inCapacitor || !isRelativeApi) {
+                        return originalFetch.apply(this, arguments);
+                    }
+
+                    // En contexto Capacitor para rutas relativas /api/...
+                    var targetUrl = 'https://idealandia.com.mx' + (url.indexOf('/') === 0 ? url : '/' + url);
+                    var newInit = init ? Object.assign({}, init) : {};
+
+                    // Normalizar headers
+                    var headersObj = {};
+                    if (newInit.headers) {
+                        if (typeof newInit.headers.forEach === 'function') {
+                            newInit.headers.forEach(function(val, key) {
+                                headersObj[key] = val;
+                            });
+                        } else if (Array.isArray(newInit.headers)) {
+                            newInit.headers.forEach(function(pair) {
+                                headersObj[pair[0]] = pair[1];
+                            });
+                        } else if (typeof newInit.headers === 'object') {
+                            Object.assign(headersObj, newInit.headers);
+                        }
+                    }
+
+                    if (apkAuthToken && !headersObj['Authorization'] && !headersObj['authorization']) {
+                        headersObj['Authorization'] = 'Bearer ' + apkAuthToken;
+                    }
+                    newInit.headers = headersObj;
+
+                    // No enviar credentials: 'include' innecesariamente desde APK
+                    if (newInit.credentials === 'include') {
+                        delete newInit.credentials;
+                    }
+
+                    return originalFetch.call(this, targetUrl, newInit);
+                };
+            }
+        })();
+    </script>
+
     <!-- Markdown and Sanitization for Chat -->
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.0.9/purify.min.js"></script>
-    <script src="/vendor/libphonenumber-js/libphonenumber-js.min.js"></script>
+    <script src="vendor/libphonenumber-js/libphonenumber-js.min.js"></script>
 
     <script type="importmap">
         {
@@ -3680,7 +3800,7 @@
                 });
 
                 loader.load(
-                    '/public/models/idealita.vrm',
+                    'public/models/idealita.vrm',
                     (gltf) => {
                         // Race condition check: Ensure this callback belongs to the latest init call
                         if (currentInitId !== window.avatarInitId) {
@@ -4395,6 +4515,9 @@
 
             async function checkAuthStatus() {
                 try {
+                    if (typeof window.initApkSession === 'function') {
+                        await window.initApkSession();
+                    }
                     const response = await fetch('/api/me', {
                         method: 'GET',
                         cache: 'no-store',
@@ -4524,6 +4647,10 @@
                             cache: 'no-store',
                             headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
                         });
+
+                        if (typeof window.setApkToken === 'function') {
+                            await window.setApkToken(null);
+                        }
 
                         // Reconstruir estado y menú como usuario no autenticado
                         await checkAuthStatus();
@@ -6686,6 +6813,11 @@
                     const data = await response.json();
 
                     if (response.ok) {
+                        // Dual support: Guardar token únicamente en contexto APK (el navegador web usa la cookie HttpOnly)
+                        if (typeof window.isCapacitorApp === 'function' && window.isCapacitorApp() && typeof window.setApkToken === 'function' && data.token) {
+                            await window.setApkToken(data.token);
+                        }
+
                         showModal(data.message);
                         document.getElementById('login-usuario').value = '';
                         document.getElementById('login-password').value = '';
