@@ -127,6 +127,30 @@ async function runTests() {
     assert.strictEqual(corsDisallowed.headers['access-control-allow-origin'], undefined, 'Origen no autorizado no debe tener header allow-origin');
     console.log('  ✓ Orígenes externos desconocidos bloqueados correctamente por CORS');
 
+    // 1.5 Regresión APK: preflight CORS para /api/me y /api/menu solicitando authorization,cache-control,pragma
+    for (const preflightPath of ['/api/me', '/api/menu']) {
+        const corsApkPreflight = await makeRequest({
+            hostname: 'localhost',
+            port: PORT,
+            path: preflightPath,
+            method: 'OPTIONS',
+            headers: {
+                'Origin': 'https://localhost',
+                'Access-Control-Request-Method': 'GET',
+                'Access-Control-Request-Headers': 'authorization,cache-control,pragma'
+            }
+        });
+        assert.strictEqual(corsApkPreflight.statusCode, 204, `Preflight OPTIONS ${preflightPath} debe responder 204`);
+        assert.strictEqual(corsApkPreflight.headers['access-control-allow-origin'], 'https://localhost', `Preflight ${preflightPath} debe permitir origen https://localhost`);
+        assert.strictEqual(corsApkPreflight.headers['access-control-allow-credentials'], 'true', `Preflight ${preflightPath} debe permitir credentials`);
+        const allowHeadersRaw = corsApkPreflight.headers['access-control-allow-headers'] || '';
+        const allowHeaders = allowHeadersRaw.split(',').map(h => h.trim().toLowerCase());
+        assert(allowHeaders.includes('authorization'), `Access-Control-Allow-Headers en ${preflightPath} debe incluir Authorization (recibido: ${allowHeadersRaw})`);
+        assert(allowHeaders.includes('cache-control'), `Access-Control-Allow-Headers en ${preflightPath} debe incluir Cache-Control (recibido: ${allowHeadersRaw})`);
+        assert(allowHeaders.includes('pragma'), `Access-Control-Allow-Headers en ${preflightPath} debe incluir Pragma (recibido: ${allowHeadersRaw})`);
+    }
+    console.log('  ✓ Preflight CORS real de APK (authorization,cache-control,pragma) aprobado para /api/me y /api/menu');
+
     // -------------------------------------------------------------
     // PRUEBA 2: Endpoints con Bearer Token (Flujo APK) vs Cookie (Flujo Web)
     // -------------------------------------------------------------
