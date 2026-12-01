@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Idealandia</string>
+    <string name="title_activity_main">Idealandia</string>
+    <string name="package_name">mx.com.idealandia.app</string>
+    <string name="custom_url_scheme">mx.com.idealandia.app</string>
+</resources>

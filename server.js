@@ -79,11 +79,54 @@ async function verifyToken(token, connectionPool) {
     return decoded;
 }
 
+function extractAuthToken(req) {
+    if (!req) return null;
+    if (req.cookies && req.cookies.auth_token && typeof req.cookies.auth_token === 'string') {
+        const cookieToken = req.cookies.auth_token.trim();
+        if (cookieToken.length > 0) {
+            return cookieToken;
+        }
+    }
+    const authHeader = req.headers && (req.headers.authorization || req.headers.Authorization);
+    if (authHeader && typeof authHeader === 'string') {
+        const trimmedHeader = authHeader.trim();
+        if (/^Bearer\s+/i.test(trimmedHeader)) {
+            const token = trimmedHeader.replace(/^Bearer\s+/i, '').trim();
+            return token.length > 0 ? token : null;
+        }
+    }
+    return null;
+}
+
 const app = express();
 const port = process.env.PORT || 3000;
 const rateLimit = require('express-rate-limit');
 
-app.use(cors());
+const allowedOrigins = [
+    'https://idealandia.com.mx',
+    'https://www.idealandia.com.mx',
+    'https://localhost',
+    'capacitor://localhost',
+    'http://localhost',
+    'http://localhost:3000'
+];
+
+app.use(cors({
+    origin: function (origin, callback) {
+        // Permitir solicitudes sin origen (same-origin en browser, herramientas de servidor, apps nativas)
+        if (!origin) return callback(null, true);
+        if (allowedOrigins.includes(origin)) {
+            return callback(null, true);
+        }
+        if (process.env.NODE_ENV === 'development' && /^https?:\/\/localhost(:\d+)?$/.test(origin)) {
+            return callback(null, true);
+        }
+        return callback(null, false);
+    },
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'Origin', 'x-sync-cron-secret']
+}));
 app.use(bodyParser.json({ limit: '10mb' }));
 app.use(bodyParser.urlencoded({ extended: true, limit: '10mb' }));
 app.use(cookieParser());
@@ -689,7 +732,7 @@ const requireFunctionality = (funcCode) => {
     return async (req, res, next) => {
         try {
             if (!req.userId) {
-                const token = (req.cookies && req.cookies.auth_token) || (req.headers && req.headers.authorization && req.headers.authorization.startsWith('Bearer ') ? req.headers.authorization.substring(7) : null);
+                const token = extractAuthToken(req);
                 if (!token) {
                     return res.status(401).json({ error: 'No autorizado. Token no proporcionado.', code: 'AUTH_REQUIRED' });
                 }
@@ -722,7 +765,7 @@ const requirePermission = (permCode) => {
     return async (req, res, next) => {
         try {
             if (!req.userId) {
-                const token = (req.cookies && req.cookies.auth_token) || (req.headers && req.headers.authorization && req.headers.authorization.startsWith('Bearer ') ? req.headers.authorization.substring(7) : null);
+                const token = extractAuthToken(req);
                 if (!token) {
                     return res.status(401).json({ error: 'No autorizado. Token no proporcionado.', code: 'AUTH_REQUIRED' });
                 }
@@ -756,7 +799,7 @@ const requireAnyPermission = (permCodes) => {
     return async (req, res, next) => {
         try {
             if (!req.userId) {
-                const token = (req.cookies && req.cookies.auth_token) || (req.headers && req.headers.authorization && req.headers.authorization.startsWith('Bearer ') ? req.headers.authorization.substring(7) : null);
+                const token = extractAuthToken(req);
                 if (!token) {
                     return res.status(401).json({ error: 'No autorizado. Token no proporcionado.', code: 'AUTH_REQUIRED' });
                 }
@@ -794,7 +837,7 @@ const requireAnyPermission = (permCodes) => {
 const authMiddleware = async (req, res, next) => {
     try {
         if (!req.userId) {
-            const token = (req.cookies && req.cookies.auth_token) || (req.headers && req.headers.authorization && req.headers.authorization.startsWith('Bearer ') ? req.headers.authorization.substring(7) : null);
+            const token = extractAuthToken(req);
             if (!token) {
                 return res.status(401).json({ error: 'No autorizado. Token no proporcionado.', code: 'AUTH_REQUIRED' });
             }
@@ -1751,7 +1794,7 @@ app.post('/api/chat', async (req, res) => {
 
 
         // Ensure we know who is asking
-        const token = req.cookies.auth_token;
+        const token = extractAuthToken(req);
         let userId = null;
         if (token) {
             try {
@@ -2417,9 +2460,9 @@ app.post('/api/login', async (req, res) => {
             maxAge: 24 * 60 * 60 * 1000 // 24 hours
         });
 
-        // Return user data (excluding password_hash)
+        // Return user data (excluding password_hash) and token for dual web/APK support
         const { password_hash, jwt_version, ...userData } = user;
-        res.status(200).json({ user: userData, message: 'Login exitoso.' });
+        res.status(200).json({ user: userData, token: token, message: 'Login exitoso.' });
 
     } catch (error) {
         console.error('Error in /api/login:', error);
@@ -2840,7 +2883,7 @@ app.get('/api/menu', async (req, res) => {
         res.setHeader('Pragma', 'no-cache');
         res.setHeader('Expires', '0');
 
-        const token = req.cookies.auth_token;
+        const token = extractAuthToken(req);
         let userId = null;
 
         if (token) {
@@ -3010,7 +3053,7 @@ app.get('/api/me', async (req, res) => {
         res.setHeader('Pragma', 'no-cache');
         res.setHeader('Expires', '0');
 
-        const token = req.cookies.auth_token;
+        const token = extractAuthToken(req);
 
         if (!token) {
             return res.status(401).json({ error: 'No autorizado. Token no proporcionado.' });
@@ -3064,7 +3107,7 @@ const requireAdmin = requireFunctionality('administracion');
 const requireAdminOrSubmodule = async (req, res, next) => {
     try {
         if (!req.userId) {
-            const token = (req.cookies && req.cookies.auth_token) || (req.headers && req.headers.authorization && req.headers.authorization.startsWith('Bearer ') ? req.headers.authorization.substring(7) : null);
+            const token = extractAuthToken(req);
             if (!token) {
                 return res.status(401).json({ error: 'No autorizado. Token no proporcionado.', code: 'AUTH_REQUIRED' });
             }
@@ -3107,7 +3150,7 @@ app.get('/api/admin/mis-permisos', requireAdminOrSubmodule, async (req, res) => 
 app.get('/api/me/permisos', async (req, res) => {
     try {
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
-        const token = (req.cookies && req.cookies.auth_token) || (req.headers && req.headers.authorization && req.headers.authorization.startsWith('Bearer ') ? req.headers.authorization.substring(7) : null);
+        const token = extractAuthToken(req);
         if (!token) {
             return res.status(401).json({ error: 'No autorizado. Token no proporcionado.', code: 'AUTH_REQUIRED' });
         }
@@ -4459,7 +4502,7 @@ app.get('/api/knowledge', async (req, res) => {
             return res.status(400).json({ error: 'Falta el parámetro de búsqueda (query)' });
         }
 
-        const token = req.cookies.auth_token;
+        const token = extractAuthToken(req);
         let userId = null;
 
         if (token) {
@@ -6283,7 +6326,7 @@ app.post('/api/admin/pensiones/indicadores/sincronizar', async (req, res) => {
     const isCronAuthorized = expectedSecret && cronSecretHeader && cronSecretHeader === expectedSecret;
 
     if (!isCronAuthorized) {
-        const token = (req.cookies && req.cookies.auth_token) || (req.headers && req.headers.authorization && req.headers.authorization.startsWith('Bearer ') ? req.headers.authorization.substring(7) : null);
+        const token = extractAuthToken(req);
         if (!token) {
             return res.status(401).json({ error: 'No autorizado. Se requiere sesión o credencial de sincronización.', code: 'AUTH_REQUIRED' });
         }
@@ -6453,7 +6496,7 @@ app.delete(['/api/admin/pensiones/indicadores/historial/:id', '/api/admin/pensio
 const requireContextoFunctionality = async (req, res, next) => {
     try {
         if (!req.userId) {
-            const token = (req.cookies && req.cookies.auth_token) || (req.headers && req.headers.authorization && req.headers.authorization.startsWith('Bearer ') ? req.headers.authorization.substring(7) : null);
+            const token = extractAuthToken(req);
             if (!token) {
                 return res.status(401).json({ error: 'No autorizado. Token no proporcionado.', code: 'AUTH_REQUIRED' });
             }
