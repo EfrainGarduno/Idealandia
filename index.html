@@ -5159,9 +5159,31 @@
             }
             window.fetchSalarioMinimoVigente = fetchSalarioMinimoVigente;
 
+            function hasValidSalarioMinimoValue() {
+                if (!salarioMinimoInput) return false;
+                const raw = String(salarioMinimoInput.value || '').trim();
+                if (!raw) return false;
+                const num = parseFloat(raw);
+                return Number.isFinite(num) && num > 0;
+            }
+
+            function ensureSalarioMinimoSiVacio() {
+                if (!hasValidSalarioMinimoValue()) {
+                    if (salarioMinimoInput) {
+                        delete salarioMinimoInput.dataset.manualEdited;
+                    }
+                    fetchSalarioMinimoVigente();
+                }
+            }
+
             if (salarioMinimoInput) {
                 salarioMinimoInput.addEventListener('input', () => {
-                    salarioMinimoInput.dataset.manualEdited = 'true';
+                    const isEmpty = String(salarioMinimoInput.value || '').trim() === '';
+                    if (isEmpty) {
+                        delete salarioMinimoInput.dataset.manualEdited;
+                    } else {
+                        salarioMinimoInput.dataset.manualEdited = 'true';
+                    }
                     salarioMinimoInput.dataset.origen = 'MANUAL';
                     if (statusSmgElem) {
                         statusSmgElem.innerHTML = `<span style="color: #b45309; font-weight: 600;"><i class="fas fa-pen"></i> Origen: Captura manual (MANUAL)</span>`;
@@ -5360,14 +5382,14 @@
                         verificacionContainer.style.display = window.ultimoDocumentoIMSS ? 'block' : 'none';
                     }
                     if (btnProyeccionElem) btnProyeccionElem.style.display = 'none';
-                    fetchSalarioMinimoVigente();
+                    ensureSalarioMinimoSiVacio();
                 } else if (modalidad === 'avanzada') {
                     if (pdfContainer) pdfContainer.style.display = 'block';
                     if (verificacionContainer) {
                         verificacionContainer.style.display = window.ultimoDocumentoIMSS ? 'block' : 'none';
                     }
                     if (btnProyeccionElem) btnProyeccionElem.style.display = 'inline-flex';
-                    fetchSalarioMinimoVigente();
+                    ensureSalarioMinimoSiVacio();
                 }
                 return true;
             }

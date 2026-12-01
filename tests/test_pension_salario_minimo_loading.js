@@ -135,6 +135,7 @@ async function runFrontendTests() {
         const page = await context.newPage();
 
         let smgMode = 'ok_315';
+        let smgFetchCount = 0;
 
         await page.route('**/api/**', async (route) => {
             const url = route.request().url();
@@ -163,6 +164,7 @@ async function runFrontendTests() {
                 return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ visitas: 1 }) });
             }
             if (url.includes('/api/pension/salario-minimo-vigente')) {
+                smgFetchCount++;
                 if (smgMode === 'ok_315') {
                     return route.fulfill({
                         status: 200,
@@ -302,6 +304,82 @@ async function runFrontendTests() {
         // 8 y 9. Error de red + verificación explícita del placeholder en todos los casos
         await runCase('network_error', 'Error de red', 'No se encontró un indicador vigente');
         console.log('  ✓ [Prueba 8 y 9] Error de red libera placeholder; ninguno de los 9 casos queda en "Cargando indicador..."');
+
+        // 13. Recuperación tras borrado manual al volver a seleccionar Intermedia o Avanzada (incluso la misma modalidad)
+        smgMode = 'ok_315';
+        await page.evaluate(() => {
+            const inp = document.getElementById('salario-minimo');
+            delete inp.dataset.manualEdited;
+            inp.value = '';
+        });
+
+        for (const modalidadId of ['intermedia', 'avanzada']) {
+            const cardSelector = `#card-modalidad-${modalidadId}`;
+            await page.waitForSelector(cardSelector, { state: 'attached' });
+
+            // Paso A: Seleccionar modalidad cuando el campo está vacío -> debe cargar 315.04
+            const countBeforeFirst = smgFetchCount;
+            await page.evaluate((sel) => document.querySelector(sel).click(), cardSelector);
+            await page.waitForTimeout(350);
+            assert.strictEqual(smgFetchCount, countBeforeFirst + 1, `[${modalidadId}] Debe consultar SMG al activarse con campo vacío`);
+            let smgState = await page.evaluate(() => {
+                const inp = document.getElementById('salario-minimo');
+                const st = document.getElementById('salario-minimo-status');
+                return { value: inp.value, origen: inp.dataset.origen, status: st.innerText.trim() };
+            });
+            assert.strictEqual(smgState.value, '315.04', `[${modalidadId}] Debe cargar 315.04 inicialmente`);
+            assert.strictEqual(smgState.origen, 'OFICIAL');
+
+            // Paso B: Volver a seleccionar con valor válido -> no debe hacer consulta innecesaria
+            const countWithValidValue = smgFetchCount;
+            await page.evaluate((sel) => document.querySelector(sel).click(), cardSelector);
+            await page.waitForTimeout(200);
+            assert.strictEqual(smgFetchCount, countWithValidValue, `[${modalidadId}] Con valor válido (${smgState.value}) no debe repetir consulta innecesaria`);
+
+            // Paso C: Borrar manualmente el valor (evento DOM input real -> vacío)
+            await page.evaluate(() => {
+                const inp = document.getElementById('salario-minimo');
+                inp.value = '';
+                inp.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+            const clearedVal = await page.$eval('#salario-minimo', el => el.value);
+            assert.strictEqual(clearedVal, '', `[${modalidadId}] El campo debe quedar vacío tras borrado manual`);
+
+            // Paso D: Volver a seleccionar la misma modalidad -> debe consultar nuevamente y recuperar 315.04 OFICIAL
+            const countBeforeRetry = smgFetchCount;
+            await page.evaluate((sel) => document.querySelector(sel).click(), cardSelector);
+            await page.waitForTimeout(350);
+            assert.strictEqual(smgFetchCount, countBeforeRetry + 1, `[${modalidadId}] Al re-seleccionar tras borrar debe volver a consultar /api/pension/salario-minimo-vigente`);
+            smgState = await page.evaluate(() => {
+                const inp = document.getElementById('salario-minimo');
+                const st = document.getElementById('salario-minimo-status');
+                return { value: inp.value, origen: inp.dataset.origen, status: st.innerText.trim() };
+            });
+            assert.strictEqual(smgState.value, '315.04', `[${modalidadId}] Debe recuperar nuevamente 315.04 tras borrado manual`);
+            assert.strictEqual(smgState.origen, 'OFICIAL', `[${modalidadId}] Debe restaurar origen OFICIAL`);
+            assert(smgState.status.includes('OFICIAL'), `[${modalidadId}] El mensaje de estado debe indicar origen OFICIAL`);
+
+            // Limpiar para la siguiente iteración (y comprobar conservación de valor manual no vacío)
+            await page.evaluate(() => {
+                const inp = document.getElementById('salario-minimo');
+                inp.value = '400';
+                inp.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+            const countWithManual = smgFetchCount;
+            await page.evaluate((sel) => document.querySelector(sel).click(), cardSelector);
+            await page.waitForTimeout(200);
+            assert.strictEqual(smgFetchCount, countWithManual, `[${modalidadId}] Con valor manual válido (400) no debe sobrescribir ni consultar`);
+            const preservedManual = await page.$eval('#salario-minimo', el => el.value);
+            assert.strictEqual(preservedManual, '400', `[${modalidadId}] Debe respetar valor manual válido`);
+
+            // Vaciar antes de probar la siguiente modalidad
+            await page.evaluate(() => {
+                const inp = document.getElementById('salario-minimo');
+                delete inp.dataset.manualEdited;
+                inp.value = '';
+            });
+        }
+        console.log('  ✓ [Prueba 13] Borrado manual + re-selección de Intermedia y Avanzada recupera 315.04 (OFICIAL) y omite consultas si ya hay valor válido');
 
         await context.close();
 
@@ -459,7 +537,7 @@ async function runFrontendTests() {
     try {
         await runBackendCacheTests();
         await runFrontendTests();
-        console.log('\n=== TODAS LAS 12 PRUEBAS DE REGRESIÓN PASARON EXITOSAMENTE (100% OK) ===');
+        console.log('\n=== TODAS LAS 13 PRUEBAS DE REGRESIÓN PASARON EXITOSAMENTE (100% OK) ===');
         process.exit(0);
     } catch (err) {
         console.error('\n❌ FALLO EN PRUEBAS:', err);
