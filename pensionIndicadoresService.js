@@ -145,22 +145,18 @@ async function obtenerIndicadoresActivos(pool, forzarRecarga = false) {
             return rows;
         }
 
-        // Si la tabla está vacía en BD, recurrir a contingencia
-        console.warn('[PENSIONES INDICADORES] La tabla en BD está vacía. Usando respaldo de contingencia verificado.');
-        indicadoresCache = RESPALDO_CONTINGENCIA_VERIFICADO;
-        cacheTimestamp = ahora;
+        // Si la tabla está vacía en BD, recurrir a contingencia únicamente para esta operación (NO cachear 1 hora)
+        console.warn('[PENSIONES INDICADORES] La tabla en BD está vacía. Usando respaldo de contingencia verificado sin cachear.');
         return RESPALDO_CONTINGENCIA_VERIFICADO;
     } catch (err) {
         console.error('[PENSIONES CONTINGENCIA] Error al consultar indicadores desde BD:', err.message);
-        // Si ya teníamos caché previo, conservarlo
+        // Si ya teníamos caché previo proveniente de BD, devolverlo solo para esta operación sin renovar TTL
         if (indicadoresCache && indicadoresCache.length > 0) {
-            console.warn('[PENSIONES CONTINGENCIA] Conservando caché previo en memoria.');
+            console.warn('[PENSIONES CONTINGENCIA] Conservando caché previo en memoria para esta operación.');
             return indicadoresCache;
         }
-        // Si no teníamos caché previo, recurrir al respaldo inmutable verificado (NUNCA cero)
-        console.warn('[PENSIONES CONTINGENCIA] Activando respaldo verificado de contingencia (sin ceros ni invenciones).');
-        indicadoresCache = RESPALDO_CONTINGENCIA_VERIFICADO;
-        cacheTimestamp = ahora;
+        // Si no teníamos caché previo, recurrir al respaldo inmutable verificado únicamente para esta operación (NO cachear 1 hora)
+        console.warn('[PENSIONES CONTINGENCIA] Activando respaldo verificado de contingencia sin cachear (sin ceros ni invenciones).');
         return RESPALDO_CONTINGENCIA_VERIFICADO;
     }
 }
