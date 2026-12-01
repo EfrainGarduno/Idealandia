@@ -890,7 +890,7 @@
                     <legend>Datos generales</legend>
                     <div class="form-group" id="salario-minimo-container">
                         <label for="salario-minimo">Salario mínimo general vigente:</label>
-                        <input type="number" step="0.01" id="salario-minimo" name="salario-minimo" placeholder="Cargando indicador...">
+                        <input type="number" step="0.01" id="salario-minimo" name="salario-minimo" placeholder="Capture manualmente (ej. 315.04)">
                         <div id="salario-minimo-status" style="margin-top: 4px; font-size: 0.82em;"></div>
                     </div>
                     <div class="form-group">
@@ -4556,6 +4556,19 @@
                 }
             }
 
+            let authSessionReadyResolve = null;
+            let authSessionReadyPromise = new Promise(resolve => {
+                authSessionReadyResolve = resolve;
+            });
+
+            function resolveAuthSessionReady() {
+                if (typeof authSessionReadyResolve === 'function') {
+                    const fn = authSessionReadyResolve;
+                    authSessionReadyResolve = null;
+                    fn();
+                }
+            }
+
             async function checkAuthStatus() {
                 try {
                     if (typeof window.initApkSession === 'function') {
@@ -4570,6 +4583,7 @@
                         const data = await response.json();
                         const user = data.user;
                         window.currentUser = user;
+                        resolveAuthSessionReady();
                         document.getElementById('auth-container-guest').style.display = 'none';
                         document.getElementById('auth-container-user').style.display = 'flex';
                         document.getElementById('user-greeting').textContent = `Bienvenido, ${user.nombre || user.usuario}`;
@@ -4581,6 +4595,7 @@
                         }
                     } else {
                         window.currentUser = null;
+                        resolveAuthSessionReady();
                         window.ideasCatalogos = null;
                         window.userPensionPermisos = null;
                         window.pensionCapacidades = null;
@@ -4615,7 +4630,10 @@
                     await buildMenu();
 
                 } catch (error) {
+                    resolveAuthSessionReady();
                     console.error('Error checking auth status:', error);
+                } finally {
+                    resolveAuthSessionReady();
                 }
             }
 
@@ -5014,63 +5032,158 @@
 
             const salarioMinimoInput = document.getElementById('salario-minimo');
             const statusSmgElem = document.getElementById('salario-minimo-status');
+            const SALARIO_MINIMO_FALLBACK_PLACEHOLDER = 'Capture manualmente (ej. 315.04)';
+            let smgRequestSeq = 0;
 
-            // Recuperación dinámica del Salario Mínimo General Vigente desde BD (Cero Hardcodeo)
-            async function fetchSalarioMinimoVigente(fecha = null) {
-                const url = fecha ? `/api/pension/salario-minimo-vigente?fecha=${encodeURIComponent(fecha)}` : '/api/pension/salario-minimo-vigente';
-                try {
-                    const res = await fetch(url, { cache: 'no-store' });
-                    if (res.ok) {
-                        const data = await res.json();
-                        if (data && data.success && typeof data.salarioMinimo === 'number') {
-                            if (salarioMinimoInput && !salarioMinimoInput.dataset.manualEdited) {
-                                salarioMinimoInput.value = data.salarioMinimo;
-                                salarioMinimoInput.dataset.origen = 'OFICIAL';
-                            }
-                            if (statusSmgElem && (!salarioMinimoInput || !salarioMinimoInput.dataset.manualEdited)) {
-                                statusSmgElem.innerHTML = `<span style="color: #15803d; font-weight: 600;"><i class="fas fa-check-circle"></i> Origen: Indicadores de Pensiones (OFICIAL)</span>`;
-                            }
-                            return data.salarioMinimo;
-                        } else {
-                            // Indicador no encontrado en BD: permitir captura manual obligatoria
-                            if (salarioMinimoInput && !salarioMinimoInput.dataset.manualEdited) {
-                                salarioMinimoInput.value = '';
-                                salarioMinimoInput.dataset.origen = 'MANUAL';
-                            }
-                            if (statusSmgElem) {
-                                statusSmgElem.innerHTML = `
-                                    <div style="background: #fffbeb; border: 1px solid #fde68a; color: #92400e; padding: 6px 10px; border-radius: 4px; line-height: 1.35; margin-top: 4px;">
-                                        <i class="fas fa-info-circle"></i> No se encontró un indicador vigente para la fecha seleccionada. Capture manualmente el salario mínimo para continuar.<br>
-                                        <strong style="color: #b45309;">Origen: Captura manual (MANUAL)</strong>
-                                    </div>
-                                `;
-                            }
-                            return null;
-                        }
-                    }
-                } catch (e) {
-                    console.warn('Error al consultar salario mínimo:', e);
-                }
-
-                // Error de conexión a BD: solicitar captura manual
+            function setSalarioMinimoManualState(mensaje) {
                 if (salarioMinimoInput && !salarioMinimoInput.dataset.manualEdited) {
                     salarioMinimoInput.value = '';
                     salarioMinimoInput.dataset.origen = 'MANUAL';
                 }
-                if (statusSmgElem) {
+                if (salarioMinimoInput) {
+                    salarioMinimoInput.placeholder = SALARIO_MINIMO_FALLBACK_PLACEHOLDER;
+                }
+                if (statusSmgElem && (!salarioMinimoInput || !salarioMinimoInput.dataset.manualEdited)) {
                     statusSmgElem.innerHTML = `
                         <div style="background: #fffbeb; border: 1px solid #fde68a; color: #92400e; padding: 6px 10px; border-radius: 4px; line-height: 1.35; margin-top: 4px;">
-                            <i class="fas fa-info-circle"></i> No se encontró un indicador vigente para la fecha seleccionada. Capture manualmente el salario mínimo para continuar.<br>
+                            <i class="fas fa-info-circle"></i> ${mensaje}<br>
                             <strong style="color: #b45309;">Origen: Captura manual (MANUAL)</strong>
                         </div>
                     `;
                 }
-                return null;
+            }
+
+            // Recuperación dinámica del Salario Mínimo General Vigente desde BD (Cero Hardcodeo)
+            async function fetchSalarioMinimoVigente(fecha = null) {
+                const requestId = ++smgRequestSeq;
+
+                // Esperar a que concluya la recuperación de sesión (Web/APK) antes de consultar el endpoint protegido
+                if (authSessionReadyPromise) {
+                    try {
+                        await authSessionReadyPromise;
+                    } catch (e) {}
+                }
+                if (typeof window.initApkSession === 'function') {
+                    try {
+                        await window.initApkSession();
+                    } catch (e) {}
+                }
+
+                if (requestId !== smgRequestSeq) return null;
+
+                const url = fecha ? `/api/pension/salario-minimo-vigente?fecha=${encodeURIComponent(fecha)}` : '/api/pension/salario-minimo-vigente';
+                const timeoutMs = (typeof window.SALARIO_MINIMO_TIMEOUT_MS === 'number' && window.SALARIO_MINIMO_TIMEOUT_MS > 0)
+                    ? window.SALARIO_MINIMO_TIMEOUT_MS
+                    : 8000;
+                const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                let didTimeout = false;
+                let timeoutId = null;
+
+                if (salarioMinimoInput && !salarioMinimoInput.dataset.manualEdited && !salarioMinimoInput.value) {
+                    salarioMinimoInput.placeholder = 'Cargando indicador...';
+                }
+
+                if (controller) {
+                    timeoutId = setTimeout(() => {
+                        didTimeout = true;
+                        controller.abort();
+                    }, timeoutMs);
+                }
+
+                try {
+                    const fetchOptions = { cache: 'no-store' };
+                    if (controller) fetchOptions.signal = controller.signal;
+
+                    const res = await fetch(url, fetchOptions);
+                    if (requestId !== smgRequestSeq) return null;
+
+                    if (!res.ok) {
+                        if (res.status === 401) {
+                            setSalarioMinimoManualState('Sesión no disponible o expirada (401). Inicie sesión o capture manualmente el salario mínimo para continuar.');
+                        } else if (res.status === 403) {
+                            setSalarioMinimoManualState('Permiso insuficiente o modalidad sin consulta automática (403). Capture manualmente el salario mínimo para continuar.');
+                        } else if (res.status >= 500) {
+                            setSalarioMinimoManualState(`Error del servidor al consultar indicadores (${res.status}). Capture manualmente el salario mínimo para continuar.`);
+                        } else {
+                            setSalarioMinimoManualState(`No fue posible obtener el indicador desde el servidor (HTTP ${res.status}). Capture manualmente el salario mínimo para continuar.`);
+                        }
+                        return null;
+                    }
+
+                    let data = null;
+                    try {
+                        data = await res.json();
+                    } catch (parseErr) {
+                        setSalarioMinimoManualState('Respuesta inválida del servidor al consultar el indicador. Capture manualmente el salario mínimo para continuar.');
+                        return null;
+                    }
+
+                    if (requestId !== smgRequestSeq) return null;
+
+                    if (data && data.success && typeof data.salarioMinimo === 'number' && Number.isFinite(data.salarioMinimo) && data.salarioMinimo > 0) {
+                        if (salarioMinimoInput && !salarioMinimoInput.dataset.manualEdited) {
+                            salarioMinimoInput.value = data.salarioMinimo;
+                            salarioMinimoInput.dataset.origen = 'OFICIAL';
+                            salarioMinimoInput.placeholder = SALARIO_MINIMO_FALLBACK_PLACEHOLDER;
+                        }
+                        if (statusSmgElem && (!salarioMinimoInput || !salarioMinimoInput.dataset.manualEdited)) {
+                            statusSmgElem.innerHTML = `<span style="color: #15803d; font-weight: 600;"><i class="fas fa-check-circle"></i> Origen: Indicadores de Pensiones (OFICIAL)</span>`;
+                        }
+                        return data.salarioMinimo;
+                    } else if (data && (data.error === 'INDICATOR_NOT_FOUND' || data.indicadorNoDisponible)) {
+                        setSalarioMinimoManualState('No se encontró un indicador vigente para la fecha seleccionada. Capture manualmente el salario mínimo para continuar.');
+                        return null;
+                    } else if (data && data.error === 'INDICATOR_QUERY_ERROR') {
+                        setSalarioMinimoManualState('Error del servidor al consultar la base de datos de indicadores. Capture manualmente el salario mínimo para continuar.');
+                        return null;
+                    } else {
+                        setSalarioMinimoManualState('Formato inesperado en la respuesta del indicador. Capture manualmente el salario mínimo para continuar.');
+                        return null;
+                    }
+                } catch (e) {
+                    if (requestId !== smgRequestSeq) return null;
+                    if (didTimeout || (e && e.name === 'AbortError')) {
+                        console.warn('Timeout al consultar salario mínimo:', e);
+                        setSalarioMinimoManualState('Tiempo de espera agotado al consultar el indicador. Verifique su conexión o capture manualmente el salario mínimo para continuar.');
+                    } else {
+                        console.warn('Error al consultar salario mínimo:', e);
+                        setSalarioMinimoManualState('Error de red o conexión al consultar el indicador. Capture manualmente el salario mínimo para continuar.');
+                    }
+                    return null;
+                } finally {
+                    if (timeoutId) clearTimeout(timeoutId);
+                    if (requestId === smgRequestSeq && salarioMinimoInput) {
+                        salarioMinimoInput.placeholder = SALARIO_MINIMO_FALLBACK_PLACEHOLDER;
+                    }
+                }
+            }
+            window.fetchSalarioMinimoVigente = fetchSalarioMinimoVigente;
+
+            function hasValidSalarioMinimoValue() {
+                if (!salarioMinimoInput) return false;
+                const raw = String(salarioMinimoInput.value || '').trim();
+                if (!raw) return false;
+                const num = parseFloat(raw);
+                return Number.isFinite(num) && num > 0;
+            }
+
+            function ensureSalarioMinimoSiVacio() {
+                if (!hasValidSalarioMinimoValue()) {
+                    if (salarioMinimoInput) {
+                        delete salarioMinimoInput.dataset.manualEdited;
+                    }
+                    fetchSalarioMinimoVigente();
+                }
             }
 
             if (salarioMinimoInput) {
                 salarioMinimoInput.addEventListener('input', () => {
-                    salarioMinimoInput.dataset.manualEdited = 'true';
+                    const isEmpty = String(salarioMinimoInput.value || '').trim() === '';
+                    if (isEmpty) {
+                        delete salarioMinimoInput.dataset.manualEdited;
+                    } else {
+                        salarioMinimoInput.dataset.manualEdited = 'true';
+                    }
                     salarioMinimoInput.dataset.origen = 'MANUAL';
                     if (statusSmgElem) {
                         statusSmgElem.innerHTML = `<span style="color: #b45309; font-weight: 600;"><i class="fas fa-pen"></i> Origen: Captura manual (MANUAL)</span>`;
@@ -5078,8 +5191,8 @@
                 });
             }
 
-            // Iniciar consulta de salario mínimo al cargar la interfaz
-            fetchSalarioMinimoVigente();
+            // Nota: La carga del salario mínimo se inicia tras checkAuthStatus() -> syncPensionModalidades() -> activarModalidadCalculadora()
+            // para evitar disparos prematuros antes de recuperar la sesión (Web/APK).
 
             // Sincronización de Modalidades basada en el modelo RBAC Dinámico
             async function syncPensionModalidades(overridePerms = null) {
@@ -5269,14 +5382,14 @@
                         verificacionContainer.style.display = window.ultimoDocumentoIMSS ? 'block' : 'none';
                     }
                     if (btnProyeccionElem) btnProyeccionElem.style.display = 'none';
-                    fetchSalarioMinimoVigente();
+                    ensureSalarioMinimoSiVacio();
                 } else if (modalidad === 'avanzada') {
                     if (pdfContainer) pdfContainer.style.display = 'block';
                     if (verificacionContainer) {
                         verificacionContainer.style.display = window.ultimoDocumentoIMSS ? 'block' : 'none';
                     }
                     if (btnProyeccionElem) btnProyeccionElem.style.display = 'inline-flex';
-                    fetchSalarioMinimoVigente();
+                    ensureSalarioMinimoSiVacio();
                 }
                 return true;
             }
