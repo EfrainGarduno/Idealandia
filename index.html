@@ -1715,6 +1715,9 @@
                 <button type="button" class="admin-nav-block-btn" data-block="admin-block-pensiones" style="padding: 10px 20px; border-radius: 8px; font-weight: 700; font-size: 1rem; border: 1px solid #cbd5e1; cursor: pointer; transition: all 0.2s; background: #f8fafc; color: #475569; display: inline-flex; align-items: center; gap: 8px;">
                     <i class="fas fa-scale-balanced"></i> Indicadores de Pensiones
                 </button>
+                <button type="button" class="admin-nav-block-btn" data-block="admin-block-notificaciones" style="padding: 10px 20px; border-radius: 8px; font-weight: 700; font-size: 1rem; border: 1px solid #cbd5e1; cursor: pointer; transition: all 0.2s; background: #f8fafc; color: #475569; display: inline-flex; align-items: center; gap: 8px;">
+                    <i class="fas fa-bell"></i> Notificaciones
+                </button>
             </div>
 
             <!-- BLOQUE 1: CONSOLA (Módulos existentes 100% preservados) -->
@@ -2260,6 +2263,210 @@
                     </div>
                 </div>
             </div> <!-- /#admin-block-pensiones -->
+
+            <!-- BLOQUE 6: NOTIFICACIONES MULTICANAL (Fase 2) -->
+            <div id="admin-block-notificaciones" class="admin-main-block" style="display: none; width: 100%;">
+                <div class="admin-tabs" style="margin-bottom: 20px;">
+                    <button type="button" class="admin-tab-btn admin-notif-subtab-btn active" data-notiftab="admin-notif-eventos">
+                        <i class="fas fa-sliders"></i> Eventos y Canales
+                    </button>
+                    <button type="button" class="admin-tab-btn admin-notif-subtab-btn" data-notiftab="admin-notif-destinatarios">
+                        <i class="fas fa-address-book"></i> Destinatarios
+                    </button>
+                    <button type="button" class="admin-tab-btn admin-notif-subtab-btn" data-notiftab="admin-notif-plantillas">
+                        <i class="fas fa-file-lines"></i> Plantillas y Mensajes
+                    </button>
+                    <button type="button" class="admin-tab-btn admin-notif-subtab-btn" data-notiftab="admin-notif-auditoria">
+                        <i class="fas fa-clipboard-list"></i> Pruebas y Auditoría
+                    </button>
+                </div>
+
+                <!-- Estado seguro de proveedores (solo banderas booleanas, sin secretos) -->
+                <div id="admin-notif-proveedores-status" style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px;"></div>
+
+                <!-- Sub-tab 1: Eventos y Canales -->
+                <div id="admin-notif-eventos" class="admin-notif-content" style="display: block;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 10px;">
+                        <div>
+                            <h3 style="margin: 0; color: #1e293b;"><i class="fas fa-sliders" style="color: #2563eb;"></i> Matriz de Eventos y Canales</h3>
+                            <p style="margin: 4px 0 0 0; color: #64748b; font-size: 0.9em;">Activa o desactiva independientemente WhatsApp, SMS y Correo para cada evento del catálogo del sistema.</p>
+                        </div>
+                        <button type="button" id="admin-notif-btn-refresh-eventos" class="btn" style="background: #f1f5f9; border: 1px solid #cbd5e1; color: #475569; padding: 7px 14px; border-radius: 6px; font-weight: 600; cursor: pointer;">
+                            <i class="fas fa-arrows-rotate"></i> Actualizar
+                        </button>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="admin-table">
+                            <thead>
+                                <tr>
+                                    <th>Evento</th>
+                                    <th style="text-align: center;">Estado Evento</th>
+                                    <th style="text-align: center;">WhatsApp</th>
+                                    <th style="text-align: center;">SMS</th>
+                                    <th style="text-align: center;">Correo</th>
+                                    <th style="text-align: center;">Destinatarios activos</th>
+                                </tr>
+                            </thead>
+                            <tbody id="admin-notif-eventos-tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Sub-tab 2: Destinatarios -->
+                <div id="admin-notif-destinatarios" class="admin-notif-content" style="display: none;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 10px;">
+                        <div>
+                            <h3 style="margin: 0; color: #1e293b;"><i class="fas fa-address-book" style="color: #0ea5e9;"></i> Destinatarios Administrativos</h3>
+                            <p style="margin: 4px 0 0 0; color: #64748b; font-size: 0.9em;">Configura múltiples destinatarios por canal y elige si reciben todos los eventos o eventos específicos.</p>
+                        </div>
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                            <select id="admin-notif-filtro-canal-dest" style="padding: 7px 10px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 0.9rem;">
+                                <option value="">Todos los canales</option>
+                                <option value="whatsapp">WhatsApp</option>
+                                <option value="sms">SMS</option>
+                                <option value="email">Correo electrónico</option>
+                            </select>
+                            <button type="button" id="admin-notif-btn-nuevo-dest" class="btn btn-primary" style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600;">
+                                <i class="fas fa-plus"></i> Agregar destinatario
+                            </button>
+                        </div>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="admin-table">
+                            <thead>
+                                <tr>
+                                    <th>Nombre / Etiqueta</th>
+                                    <th>Canal</th>
+                                    <th>Destino</th>
+                                    <th>Eventos asignados</th>
+                                    <th style="text-align: center;">Estado</th>
+                                    <th>Notas</th>
+                                    <th style="text-align: center;" data-no-sort="true">Acciones</th>
+                                </tr>
+                            </thead>
+                            <tbody id="admin-notif-destinatarios-tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Sub-tab 3: Plantillas y Mensajes -->
+                <div id="admin-notif-plantillas" class="admin-notif-content" style="display: none;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 10px;">
+                        <div>
+                            <h3 style="margin: 0; color: #1e293b;"><i class="fas fa-file-lines" style="color: #6366f1;"></i> Plantillas y Mensajes</h3>
+                            <p style="margin: 4px 0 0 0; color: #64748b; font-size: 0.9em;">Edita textos, asuntos y parámetros posicionales de Meta WhatsApp respetando las variables permitidas por evento.</p>
+                        </div>
+                        <select id="admin-notif-filtro-evento-tpl" style="padding: 7px 10px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 0.9rem;">
+                            <option value="">Todos los eventos</option>
+                        </select>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="admin-table">
+                            <thead>
+                                <tr>
+                                    <th>Evento</th>
+                                    <th>Canal</th>
+                                    <th>Asunto / Plantilla Meta</th>
+                                    <th>Cuerpo</th>
+                                    <th style="text-align: center;">Estado</th>
+                                    <th style="text-align: center;">Versión</th>
+                                    <th style="text-align: center;" data-no-sort="true">Acciones</th>
+                                </tr>
+                            </thead>
+                            <tbody id="admin-notif-plantillas-tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Sub-tab 4: Pruebas y Auditoría -->
+                <div id="admin-notif-auditoria" class="admin-notif-content" style="display: none;">
+                    <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 16px; margin-bottom: 20px;">
+                        <h3 style="margin: 0 0 8px 0; color: #1e293b; font-size: 1.05rem;">
+                            <i class="fas fa-flask" style="color: #0ea5e9;"></i> Enviar mensaje de prueba
+                        </h3>
+                        <p style="margin: 0 0 12px 0; color: #64748b; font-size: 0.88rem;">
+                            Ejecuta el motor real registrando <code>es_prueba = 1</code> en la bitácora. WhatsApp y SMS permanecen deshabilitados hasta configurar credenciales en el servidor.
+                        </p>
+                        <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end;">
+                            <div style="min-width: 150px; flex: 1;">
+                                <label style="display: block; font-size: 0.8rem; font-weight: 700; color: #475569; margin-bottom: 4px;">Canal</label>
+                                <select id="admin-notif-prueba-canal" style="width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid #cbd5e1;">
+                                    <option value="email">Correo electrónico</option>
+                                    <option value="whatsapp">WhatsApp</option>
+                                    <option value="sms">SMS</option>
+                                </select>
+                            </div>
+                            <div style="min-width: 210px; flex: 2;">
+                                <label style="display: block; font-size: 0.8rem; font-weight: 700; color: #475569; margin-bottom: 4px;">Destinatario registrado (opcional)</label>
+                                <select id="admin-notif-prueba-destinatario" style="width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid #cbd5e1;">
+                                    <option value="">— Ingresar destino manual —</option>
+                                </select>
+                            </div>
+                            <div style="min-width: 200px; flex: 2;">
+                                <label style="display: block; font-size: 0.8rem; font-weight: 700; color: #475569; margin-bottom: 4px;">Destino manual (si no eliges de lista)</label>
+                                <input type="text" id="admin-notif-prueba-destino" placeholder="correo@dominio.com o +5255..." style="width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid #cbd5e1; box-sizing: border-box;">
+                            </div>
+                            <div style="min-width: 190px; flex: 1;">
+                                <label style="display: block; font-size: 0.8rem; font-weight: 700; color: #475569; margin-bottom: 4px;">Plantilla de evento</label>
+                                <select id="admin-notif-prueba-evento" style="width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid #cbd5e1;">
+                                    <option value="">Mensaje genérico de prueba</option>
+                                </select>
+                            </div>
+                            <div>
+                                <button type="button" id="admin-notif-btn-enviar-prueba" class="btn btn-primary" style="padding: 9px 16px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px;">
+                                    <i class="fas fa-paper-plane"></i> Enviar mensaje de prueba
+                                </button>
+                            </div>
+                        </div>
+                        <div id="admin-notif-prueba-resultado" style="margin-top: 10px; display: none;"></div>
+                    </div>
+
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px;">
+                        <h3 style="margin: 0; color: #1e293b;"><i class="fas fa-clipboard-list" style="color: #2563eb;"></i> Auditoría de Envíos</h3>
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                            <select id="admin-notif-hist-canal" style="padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 0.85rem;">
+                                <option value="">Canal: Todos</option>
+                                <option value="whatsapp">WhatsApp</option>
+                                <option value="sms">SMS</option>
+                                <option value="email">Correo</option>
+                            </select>
+                            <select id="admin-notif-hist-estado" style="padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 0.85rem;">
+                                <option value="">Estado: Todos</option>
+                                <option value="ENVIADO">ENVIADO</option>
+                                <option value="OMITIDO">OMITIDO</option>
+                                <option value="ERROR">ERROR</option>
+                            </select>
+                            <select id="admin-notif-hist-prueba" style="padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 0.85rem;">
+                                <option value="todos">Tipo: Todos</option>
+                                <option value="1">Solo pruebas</option>
+                                <option value="0">Solo reales</option>
+                            </select>
+                            <button type="button" id="admin-notif-btn-refresh-hist" class="btn" style="background: #f1f5f9; border: 1px solid #cbd5e1; color: #475569; padding: 6px 12px; border-radius: 6px; font-weight: 600; cursor: pointer;">
+                                <i class="fas fa-arrows-rotate"></i> Actualizar
+                            </button>
+                        </div>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="admin-table">
+                            <thead>
+                                <tr>
+                                    <th>Fecha / Hora</th>
+                                    <th>Evento</th>
+                                    <th>Canal</th>
+                                    <th>Destinatario</th>
+                                    <th style="text-align: center;">Tipo</th>
+                                    <th style="text-align: center;">Estado</th>
+                                    <th>Proveedor</th>
+                                    <th>ID Proveedor</th>
+                                    <th style="text-align: right;">Duración</th>
+                                    <th>Detalle / Error</th>
+                                </tr>
+                            </thead>
+                            <tbody id="admin-notif-historial-tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div> <!-- /#admin-block-notificaciones -->
         </section>
 
         <!-- Modal 1: Ver Detalle del Indicador de Pensiones -->
@@ -2898,6 +3105,109 @@
                         Entendido
                     </button>
                 </div>
+            </div>
+        </div>
+
+        <!-- Modal: Alta / Edición de Destinatario de Notificaciones -->
+        <div id="modal-notif-destinatario" class="custom-modal-overlay" style="display: none; z-index: 1070;">
+            <div class="custom-modal-content" style="max-width: 560px; width: 95%; text-align: left; max-height: 90vh; overflow-y: auto;">
+                <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e2e8f0; padding-bottom: 12px; margin-bottom: 16px;">
+                    <h3 id="modal-notif-dest-titulo" style="margin: 0; color: #1e293b;">Agregar Destinatario</h3>
+                    <button type="button" id="btn-cerrar-modal-notif-dest" class="btn" style="background: transparent; border: none; font-size: 1.4rem; color: #64748b; cursor: pointer;">&times;</button>
+                </div>
+                <form id="form-notif-destinatario">
+                    <input type="hidden" id="notif-dest-id" value="">
+                    <div style="margin-bottom: 12px;">
+                        <label style="display: block; font-size: 0.85rem; font-weight: 700; color: #334155; margin-bottom: 4px;">Nombre / Etiqueta *</label>
+                        <input type="text" id="notif-dest-nombre" required maxlength="120" placeholder="Ej. Efraín, Mayra, Administración" style="width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid #cbd5e1; box-sizing: border-box;">
+                    </div>
+                    <div style="display: flex; gap: 12px; margin-bottom: 12px; flex-wrap: wrap;">
+                        <div style="flex: 1; min-width: 150px;">
+                            <label style="display: block; font-size: 0.85rem; font-weight: 700; color: #334155; margin-bottom: 4px;">Canal *</label>
+                            <select id="notif-dest-canal" required style="width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid #cbd5e1;">
+                                <option value="whatsapp">WhatsApp</option>
+                                <option value="sms">SMS</option>
+                                <option value="email">Correo electrónico</option>
+                            </select>
+                        </div>
+                        <div style="flex: 2; min-width: 220px;">
+                            <label style="display: block; font-size: 0.85rem; font-weight: 700; color: #334155; margin-bottom: 4px;">Destino (Teléfono E.164 o Correo) *</label>
+                            <input type="text" id="notif-dest-destino" required maxlength="191" placeholder="5512345678 o administracion@idealandia.com.mx" style="width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid #cbd5e1; box-sizing: border-box;">
+                        </div>
+                    </div>
+                    <div style="margin-bottom: 12px;">
+                        <label style="display: block; font-size: 0.85rem; font-weight: 700; color: #334155; margin-bottom: 4px;">Notas</label>
+                        <input type="text" id="notif-dest-notas" maxlength="255" placeholder="Ej. Guardia de Asociados / Finanzas" style="width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid #cbd5e1; box-sizing: border-box;">
+                    </div>
+                    <div style="display: flex; gap: 18px; margin-bottom: 12px; flex-wrap: wrap;">
+                        <label style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: #334155; cursor: pointer;">
+                            <input type="checkbox" id="notif-dest-activo" checked> Destinatario activo
+                        </label>
+                        <label style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: #1d4ed8; cursor: pointer;">
+                            <input type="checkbox" id="notif-dest-todos-eventos"> Recibir todos los eventos (incluyendo futuros)
+                        </label>
+                    </div>
+                    <div id="notif-dest-eventos-wrapper" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin-bottom: 16px;">
+                        <div style="font-size: 0.85rem; font-weight: 700; color: #334155; margin-bottom: 8px;">Eventos específicos asignados:</div>
+                        <div id="notif-dest-eventos-list" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px;"></div>
+                    </div>
+                    <div style="display: flex; justify-content: flex-end; gap: 10px;">
+                        <button type="button" id="btn-cancelar-modal-notif-dest" class="btn" style="background: #f1f5f9; border: 1px solid #cbd5e1; color: #475569; padding: 8px 16px;">Cancelar</button>
+                        <button type="submit" class="btn btn-primary" style="padding: 8px 18px; font-weight: 600;">Guardar</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Modal: Edición de Plantilla de Notificación -->
+        <div id="modal-notif-plantilla" class="custom-modal-overlay" style="display: none; z-index: 1070;">
+            <div class="custom-modal-content" style="max-width: 660px; width: 95%; text-align: left; max-height: 90vh; overflow-y: auto;">
+                <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e2e8f0; padding-bottom: 12px; margin-bottom: 16px;">
+                    <h3 id="modal-notif-tpl-titulo" style="margin: 0; color: #1e293b;">Editar Plantilla</h3>
+                    <button type="button" id="btn-cerrar-modal-notif-tpl" class="btn" style="background: transparent; border: none; font-size: 1.4rem; color: #64748b; cursor: pointer;">&times;</button>
+                </div>
+                <form id="form-notif-plantilla">
+                    <input type="hidden" id="notif-tpl-evento-id" value="">
+                    <input type="hidden" id="notif-tpl-canal" value="">
+                    <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; margin-bottom: 12px;">
+                        <span style="font-size: 0.82rem; font-weight: 700; color: #334155;">Variables disponibles del evento:</span>
+                        <div id="notif-tpl-vars-disponibles" style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px;"></div>
+                    </div>
+                    <div id="notif-tpl-asunto-group" style="margin-bottom: 12px;">
+                        <label style="display: block; font-size: 0.85rem; font-weight: 700; color: #334155; margin-bottom: 4px;">Asunto (Correo electrónico)</label>
+                        <input type="text" id="notif-tpl-asunto" maxlength="200" style="width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid #cbd5e1; box-sizing: border-box;">
+                    </div>
+                    <div style="margin-bottom: 12px;">
+                        <label style="display: block; font-size: 0.85rem; font-weight: 700; color: #334155; margin-bottom: 4px;">Cuerpo del mensaje *</label>
+                        <textarea id="notif-tpl-cuerpo" rows="5" required style="width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid #cbd5e1; font-family: inherit; box-sizing: border-box;"></textarea>
+                    </div>
+                    <div id="notif-tpl-whatsapp-group" style="display: none; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 12px; margin-bottom: 12px;">
+                        <div style="font-size: 0.84rem; font-weight: 700; color: #1e3a8a; margin-bottom: 8px;">Configuración de Plantilla Oficial Meta WhatsApp</div>
+                        <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px;">
+                            <div style="flex: 2; min-width: 180px;">
+                                <label style="display: block; font-size: 0.8rem; font-weight: 700; color: #334155; margin-bottom: 4px;">Nombre en Meta (whatsapp_template_name)</label>
+                                <input type="text" id="notif-tpl-wa-name" maxlength="120" style="width: 100%; padding: 7px 10px; border-radius: 6px; border: 1px solid #cbd5e1; box-sizing: border-box;">
+                            </div>
+                            <div style="flex: 1; min-width: 110px;">
+                                <label style="display: block; font-size: 0.8rem; font-weight: 700; color: #334155; margin-bottom: 4px;">Idioma</label>
+                                <input type="text" id="notif-tpl-wa-lang" value="es_MX" maxlength="20" style="width: 100%; padding: 7px 10px; border-radius: 6px; border: 1px solid #cbd5e1; box-sizing: border-box;">
+                            </div>
+                        </div>
+                        <div>
+                            <label style="display: block; font-size: 0.8rem; font-weight: 700; color: #334155; margin-bottom: 4px;">Orden posicional de parámetros Meta ({{1}}, {{2}}... separados por coma)</label>
+                            <input type="text" id="notif-tpl-wa-vars" placeholder="usuario, nombre, email, telefono, fecha" style="width: 100%; padding: 7px 10px; border-radius: 6px; border: 1px solid #cbd5e1; box-sizing: border-box;">
+                        </div>
+                    </div>
+                    <div style="margin-bottom: 14px;">
+                        <label style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: #334155; cursor: pointer;">
+                            <input type="checkbox" id="notif-tpl-activo" checked> Plantilla activa
+                        </label>
+                    </div>
+                    <div style="display: flex; justify-content: flex-end; gap: 10px;">
+                        <button type="button" id="btn-cancelar-modal-notif-tpl" class="btn" style="background: #f1f5f9; border: 1px solid #cbd5e1; color: #475569; padding: 8px 16px;">Cancelar</button>
+                        <button type="submit" class="btn btn-primary" style="padding: 8px 18px; font-weight: 600;">Guardar plantilla</button>
+                    </div>
+                </form>
             </div>
         </div>
 

@@ -199,7 +199,8 @@ const ADMIN_PERMISOS = [
     'menus.read', 'menus.create', 'menus.update', 'menus.delete',
     'asociados.read', 'asociados.autorizar', 'asociados.rechazar', 'asociados.pedir_informacion',
     'finanzas.read', 'finanzas.create', 'finanzas.update', 'finanzas.delete',
-    'contexto.read', 'contexto.create', 'contexto.update', 'contexto.delete'
+    'contexto.read', 'contexto.create', 'contexto.update', 'contexto.delete',
+    'notificaciones.read', 'notificaciones.update', 'notificaciones.test', 'notificaciones.logs'
 ];
 
 const FUNCIONALIDAD_PERMISOS_MAPPING = {
@@ -2032,6 +2033,7 @@ app.post('/api/register', async (req, res) => {
         let parsedServicioId = null;
         let cleanServicioOtro = null;
         let cleanDescripcion = null;
+        let servicioNombre = null;
 
         if (tipoRegistro === 'asociado') {
             parsedServicioId = parseInt(servicio_id, 10);
@@ -2047,6 +2049,7 @@ app.post('/api/register', async (req, res) => {
             if (servicioRows.length === 0 || !servicioRows[0].activo) {
                 return res.status(400).json({ error: 'El servicio seleccionado no existe o no está activo.' });
             }
+            servicioNombre = servicioRows[0].nombre ? String(servicioRows[0].nombre).trim() : null;
 
             if (parsedServicioId === 999) {
                 if (!servicio_otro || typeof servicio_otro !== 'string' || servicio_otro.trim().length === 0) {
@@ -2056,6 +2059,7 @@ app.post('/api/register', async (req, res) => {
                 if (cleanServicioOtro.length < 3 || cleanServicioOtro.length > 150) {
                     return res.status(400).json({ error: 'El nombre del servicio personalizado debe contener entre 3 y 150 caracteres.' });
                 }
+                servicioNombre = servicioNombre ? `${servicioNombre} (${cleanServicioOtro})` : cleanServicioOtro;
             }
 
             if (!descripcion_servicio || typeof descripcion_servicio !== 'string' || descripcion_servicio.trim().length === 0) {
@@ -2137,6 +2141,25 @@ app.post('/api/register', async (req, res) => {
                 console.error('Error enviando correo de verificación de asociado:', err.message);
             });
 
+            // Fase 3C: Emitir evento 'asociado_solicitud_nueva' adicional tras commit de la solicitud.
+            // Desacoplado y protegido: un fallo del motor o proveedor nunca revierte ni bloquea el alta.
+            ejecutarNotificacionDesacoplada('asociado_solicitud_nueva', () =>
+                notificacionesService.emitirEvento(
+                    'asociado_solicitud_nueva',
+                    {
+                        solicitud_id: newSolId,
+                        usuario: cleanUsuario,
+                        nombre: cleanNombre,
+                        email: cleanCorreo,
+                        telefono: formattedTelefono,
+                        servicio: servicioNombre || `Servicio #${parsedServicioId}`,
+                        descripcion: cleanDescripcion,
+                        fecha: new Date().toLocaleString('es-MX')
+                    },
+                    { usuarioId: newUserId }
+                )
+            );
+
             return res.status(201).json({
                 message: 'Registro exitoso como Asociado. Te hemos enviado un correo para validar tu dirección. El enlace de validación tiene una vigencia de 10 minutos.',
                 tipo: 'asociado'
@@ -2154,6 +2177,31 @@ app.post('/api/register', async (req, res) => {
             await assignDefaultUserRole(connection, newUserId);
 
             if (hasTx) await connection.commit();
+
+            // Fase 3A: Emitir evento 'usuario_registrado' después de confirmar el registro.
+            // Desacoplado y protegido: un fallo en cualquier proveedor o motor jamás revierte ni bloquea el alta.
+            try {
+                if (typeof notificacionesService !== 'undefined' && notificacionesService && typeof notificacionesService.emitirEvento === 'function') {
+                    Promise.resolve(
+                        notificacionesService.emitirEvento(
+                            'usuario_registrado',
+                            {
+                                usuario: cleanUsuario,
+                                nombre: cleanNombre,
+                                email: cleanCorreo,
+                                telefono: formattedTelefono,
+                                fecha: new Date().toLocaleString('es-MX')
+                            },
+                            { usuarioId: newUserId }
+                        )
+                    ).catch((notifErr) => {
+                        console.error('Error asíncrono en notificación usuario_registrado:', notifErr && notifErr.message ? notifErr.message : notifErr);
+                    });
+                }
+            } catch (notifSyncErr) {
+                console.error('Error emitiendo notificación usuario_registrado:', notifSyncErr && notifSyncErr.message ? notifSyncErr.message : notifSyncErr);
+            }
+
             return res.status(201).json({ message: 'Registro exitoso.', tipo: 'usuario' });
         }
 
@@ -2723,6 +2771,29 @@ app.post('/api/contacto', async (req, res) => {
         } catch (userMailError) {
             console.error("Error sending contact email to user:", userMailError);
             res.status(207).json({ message: "Mensaje enviado a Idealandia, pero falló el envío de confirmación a tu correo." });
+        }
+
+        // Fase 3B: Emitir evento 'contacto_recibido' adicional al flujo transaccional existente.
+        // Desacoplado y protegido: no reemplaza los correos de Contacto ni falla la petición si falla el motor/proveedor.
+        try {
+            if (typeof notificacionesService !== 'undefined' && notificacionesService && typeof notificacionesService.emitirEvento === 'function') {
+                Promise.resolve(
+                    notificacionesService.emitirEvento(
+                        'contacto_recibido',
+                        {
+                            nombre: String(nombre).trim(),
+                            email: String(correo).trim(),
+                            telefono: telefono ? String(telefono).trim() : 'No proporcionado',
+                            mensaje: String(mensaje).trim(),
+                            fecha: new Date().toLocaleString('es-MX')
+                        }
+                    )
+                ).catch((notifErr) => {
+                    console.error('Error asíncrono en notificación contacto_recibido:', notifErr && notifErr.message ? notifErr.message : notifErr);
+                });
+            }
+        } catch (notifSyncErr) {
+            console.error('Error emitiendo notificación contacto_recibido:', notifSyncErr && notifSyncErr.message ? notifSyncErr.message : notifSyncErr);
         }
     } catch (idealandiaMailError) {
         console.error("Error sending contact email to Idealandia:", idealandiaMailError);
@@ -4614,6 +4685,42 @@ app.get('/api/admin/asociados/:id', requireFunctionality('admin'), requirePermis
     }
 });
 
+/**
+ * Ejecuta la emisión de una notificación de negocio de forma totalmente desacoplada
+ * y protegida contra excepciones síncronas o rechazos asíncronos.
+ */
+function ejecutarNotificacionDesacoplada(eventoCodigo, emitFn) {
+    try {
+        if (typeof notificacionesService !== 'undefined' && notificacionesService && typeof notificacionesService.emitirEvento === 'function') {
+            Promise.resolve(emitFn()).catch((notifErr) => {
+                console.error(`Error asíncrono en notificación ${eventoCodigo}:`, notifErr && notifErr.message ? notifErr.message : notifErr);
+            });
+        }
+    } catch (notifSyncErr) {
+        console.error(`Error emitiendo notificación ${eventoCodigo}:`, notifSyncErr && notifSyncErr.message ? notifSyncErr.message : notifSyncErr);
+    }
+}
+
+/**
+ * Resuelve de manera segura el nombre del revisor para auditoría/plantillas
+ * sin propagar errores hacia el flujo principal de Asociados.
+ */
+async function obtenerNombreRevisorNotificacion(adminId) {
+    if (!adminId) return 'Administrador';
+    try {
+        const [rows] = await pool.execute(
+            'SELECT COALESCE(NULLIF(TRIM(nombre), ""), NULLIF(TRIM(usuario), ""), email) AS revisor_nombre FROM usuarios WHERE id = ? LIMIT 1',
+            [adminId]
+        );
+        if (rows && rows.length > 0 && rows[0].revisor_nombre) {
+            return String(rows[0].revisor_nombre).trim();
+        }
+    } catch (_) {
+        // Fallback seguro
+    }
+    return `Administrador #${adminId}`;
+}
+
 app.post('/api/admin/asociados/:id/autorizar', requireFunctionality('admin'), requirePermission('asociados.autorizar'), async (req, res) => {
     let connection = null;
     try {
@@ -4686,6 +4793,22 @@ app.post('/api/admin/asociados/:id/autorizar', requireFunctionality('admin'), re
         } else {
             res.status(200).json({ success: true, emailSent: false, warning: emailWarning, message: 'Solicitud autorizada exitosamente.' });
         }
+
+        // Fase 3C: Notificación administrativa adicional (posterior al commit y respuesta)
+        const revisorNombre = await obtenerNombreRevisorNotificacion(adminId);
+        ejecutarNotificacionDesacoplada('asociado_autorizado', () =>
+            notificacionesService.emitirEvento(
+                'asociado_autorizado',
+                {
+                    solicitud_id: sol.id,
+                    nombre: sol.nombre,
+                    email: sol.email,
+                    revisor: revisorNombre,
+                    fecha: new Date().toLocaleString('es-MX')
+                },
+                { usuarioId: adminId }
+            )
+        );
 
     } catch (error) {
         if (connection) {
@@ -4771,6 +4894,23 @@ app.post('/api/admin/asociados/:id/rechazar', requireFunctionality('admin'), req
         } else {
             res.status(200).json({ success: true, emailSent: false, warning: emailWarning, message: 'Solicitud rechazada correctamente.' });
         }
+
+        // Fase 3C: Notificación administrativa adicional (posterior al commit, invalidación de enlaces y respuesta)
+        const revisorNombre = await obtenerNombreRevisorNotificacion(adminId);
+        ejecutarNotificacionDesacoplada('asociado_rechazado', () =>
+            notificacionesService.emitirEvento(
+                'asociado_rechazado',
+                {
+                    solicitud_id: sol.id,
+                    nombre: sol.nombre,
+                    email: sol.email,
+                    observaciones: cleanObs,
+                    revisor: revisorNombre,
+                    fecha: new Date().toLocaleString('es-MX')
+                },
+                { usuarioId: adminId }
+            )
+        );
 
     } catch (error) {
         if (connection) {
@@ -4860,6 +5000,23 @@ app.post('/api/admin/asociados/:id/mas-informacion', requireFunctionality('admin
         } else {
             res.status(200).json({ success: true, emailSent: false, warning: emailWarning, message: 'Solicitud actualizada a más información.' });
         }
+
+        // Fase 3C: Notificación administrativa adicional (sin exponer token de portal 7 días)
+        const revisorNombre = await obtenerNombreRevisorNotificacion(adminId);
+        ejecutarNotificacionDesacoplada('asociado_mas_informacion', () =>
+            notificacionesService.emitirEvento(
+                'asociado_mas_informacion',
+                {
+                    solicitud_id: sol.id,
+                    nombre: sol.nombre,
+                    email: sol.email,
+                    observaciones: cleanObs,
+                    revisor: revisorNombre,
+                    fecha: new Date().toLocaleString('es-MX')
+                },
+                { usuarioId: adminId }
+            )
+        );
 
     } catch (error) {
         if (connection) {
@@ -7762,6 +7919,21 @@ app.post('/api/ideas/:id/motores/:motor', requireFunctionality('ideas'), require
     }
 });
 
+// Sistema de Notificaciones Multicanal — Consola Administrativa (Fase 2)
+// NOTA: Eventos reales aún no conectados en esta fase.
+const { createNotificacionesService } = require('./notificacionesService');
+const { registerNotificacionesRoutes } = require('./notificacionesRoutes');
+
+const notificacionesService = createNotificacionesService({
+    pool,
+    getMailTransporter: () => mailTransporter
+});
+registerNotificacionesRoutes(app, {
+    notificacionesService,
+    requireFunctionality,
+    requirePermission
+});
+
 app.listen(port, () => { console.log(`Server listening on port ${port}`); });
 
 if (typeof module !== 'undefined' && module.exports) {
@@ -7794,7 +7966,8 @@ if (typeof module !== 'undefined' && module.exports) {
         IDEAS_PRIVACIDADES_CATALOGO,
         IDEAS_MODALIDADES_CATALOGO,
         IDEAS_ESTADOS_CATALOGO,
-        getAuthorizedIdeaContext
+        getAuthorizedIdeaContext,
+        notificacionesService
     };
 }
 

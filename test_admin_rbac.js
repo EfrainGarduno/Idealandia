@@ -288,10 +288,10 @@ async function testRBACAdmin() {
         // TEST TEMPORARY ACCESS REVOCATION
 
 
-        // TEST PERMISOS DISPONIBLES (FUNCIONALIDAD = IDEAS)
+        // TEST PERMISOS DISPONIBLES (FUNCIONALIDAD = IDEAS: read, create, update, delete, develop, use_ai)
         res = await makeRequest('GET', '/api/admin/funcionalidades/2/permisos_disponibles');
-        if (res.status !== 200 || res.data.length !== 4) {
-             throw new Error(`Expected 200 and 4 permissions for ideas, got ${res.status} and ${res.data ? res.data.length : 'none'}`);
+        if (res.status !== 200 || res.data.length !== 6) {
+             throw new Error(`Expected 200 and 6 permissions for ideas, got ${res.status} and ${res.data ? res.data.length : 'none'}`);
         }
 
         // TEST PERMISOS DISPONIBLES (FUNCIONALIDAD = ADMIN)
