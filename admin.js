@@ -240,7 +240,8 @@ const ADMIN_BLOCK_PERMISSIONS = {
     'admin-block-consola': ['usuarios.read', 'roles.read', 'permisos.read', 'funcionalidades.read', 'menus.read', 'admin.access', 'asociados.read'],
     'admin-block-planes': ['admin.access'],
     'admin-block-finanzas': ['finanzas.read'],
-    'admin-block-contexto': ['contexto.read']
+    'admin-block-contexto': ['contexto.read'],
+    'admin-block-notificaciones': ['notificaciones.read', 'notificaciones.update', 'notificaciones.test', 'notificaciones.logs']
 };
 
 const ADMIN_TAB_CONFIG = [
@@ -281,7 +282,8 @@ function clearAllAdminTables() {
         'admin-funcionalidades-tbody', 'admin-menus-tbody', 'admin-accesos-tbody',
         'admin-asociados-tbody', 'admin-contexto-tbody', 'admin-finanzas-instituciones-tbody',
         'admin-finanzas-estrategias-tbody',
-        'admin-pensiones-tbody', 'admin-pensiones-historial-tbody', 'admin-pensiones-syncs-tbody'
+        'admin-pensiones-tbody', 'admin-pensiones-historial-tbody', 'admin-pensiones-syncs-tbody',
+        'admin-notif-eventos-tbody', 'admin-notif-destinatarios-tbody', 'admin-notif-plantillas-tbody', 'admin-notif-historial-tbody'
     ];
     tableIds.forEach(id => {
         const el = document.getElementById(id);
@@ -324,12 +326,14 @@ async function syncAdminTabsAndPermissions() {
         const hasFinanzasAccess = window.userAdminPermissions.has('finanzas.read');
         const hasContextoAccess = window.userAdminPermissions.has('contexto.read');
         const hasPensionesAccess = window.userAdminPermissions.has('asesoria_pensiones.read') || window.userAdminPermissions.has('asesoria_pensiones.update');
+        const hasNotifAccess = ['notificaciones.read', 'notificaciones.update', 'notificaciones.test', 'notificaciones.logs'].some(p => window.userAdminPermissions.has(p));
 
         const btnConsola = document.querySelector('.admin-nav-block-btn[data-block="admin-block-consola"]');
         const btnPlanes = document.querySelector('.admin-nav-block-btn[data-block="admin-block-planes"]');
         const btnFinanzas = document.querySelector('.admin-nav-block-btn[data-block="admin-block-finanzas"]');
         const btnContexto = document.querySelector('.admin-nav-block-btn[data-block="admin-block-contexto"]');
         const btnPensiones = document.querySelector('.admin-nav-block-btn[data-block="admin-block-pensiones"]');
+        const btnNotificaciones = document.querySelector('.admin-nav-block-btn[data-block="admin-block-notificaciones"]');
 
         if (btnConsola) {
             btnConsola.style.display = hasConsolaAccess ? 'inline-flex' : 'none';
@@ -350,9 +354,13 @@ async function syncAdminTabsAndPermissions() {
             btnPensiones.style.display = hasPensionesAccess ? 'inline-flex' : 'none';
             if (!hasPensionesAccess) btnPensiones.classList.remove('active');
         }
+        if (btnNotificaciones) {
+            btnNotificaciones.style.display = hasNotifAccess ? 'inline-flex' : 'none';
+            if (!hasNotifAccess) btnNotificaciones.classList.remove('active');
+        }
 
         // Si el usuario no tiene permisos para ningún módulo administrativo:
-        if (!hasConsolaAccess && !hasFinanzasAccess && !hasContextoAccess && !hasPensionesAccess) {
+        if (!hasConsolaAccess && !hasFinanzasAccess && !hasContextoAccess && !hasPensionesAccess && !hasNotifAccess) {
             const adminSection = document.getElementById('admin');
             if (adminSection) adminSection.style.display = 'none';
             if (window.showModal) window.showModal(STANDARD_UNAUTHORIZED_MESSAGE);
@@ -373,6 +381,7 @@ async function syncAdminTabsAndPermissions() {
             else if (hasPensionesAccess && btnPensiones) activeBlockBtn = btnPensiones;
             else if (hasContextoAccess && btnContexto) activeBlockBtn = btnContexto;
             else if (hasFinanzasAccess && btnFinanzas) activeBlockBtn = btnFinanzas;
+            else if (hasNotifAccess && btnNotificaciones) activeBlockBtn = btnNotificaciones;
         }
 
         const blockBtns = document.querySelectorAll('.admin-nav-block-btn');
@@ -409,6 +418,10 @@ async function syncAdminTabsAndPermissions() {
                 if (targetSubtab === 'admin-pensiones-catalogo') await loadPensionesIndicadores();
                 else if (targetSubtab === 'admin-pensiones-historial') await loadPensionesHistorial();
                 else if (targetSubtab === 'admin-pensiones-syncs') await loadPensionesSyncs();
+            } else if (activeBlockId === 'admin-block-notificaciones') {
+                if (typeof loadNotificacionesActiveSubtab === 'function') {
+                    await loadNotificacionesActiveSubtab();
+                }
             }
         }
 
@@ -3492,6 +3505,13 @@ function initAdminBlocks() {
                     if (window.showModal) window.showModal(STANDARD_UNAUTHORIZED_MESSAGE);
                     return;
                 }
+            } else if (blockId === 'admin-block-notificaciones') {
+                const notifPerms = ['notificaciones.read', 'notificaciones.update', 'notificaciones.test', 'notificaciones.logs'];
+                const hasNotif = notifPerms.some(p => window.userAdminPermissions && window.userAdminPermissions.has(p));
+                if (!hasNotif) {
+                    if (window.showModal) window.showModal(STANDARD_UNAUTHORIZED_MESSAGE);
+                    return;
+                }
             }
 
             blockBtns.forEach(b => {
@@ -3526,6 +3546,8 @@ function initAdminBlocks() {
                 if (targetSubtab === 'admin-pensiones-catalogo') loadPensionesIndicadores();
                 else if (targetSubtab === 'admin-pensiones-historial') loadPensionesHistorial();
                 else if (targetSubtab === 'admin-pensiones-syncs') loadPensionesSyncs();
+            } else if (blockId === 'admin-block-notificaciones') {
+                if (typeof loadNotificacionesActiveSubtab === 'function') loadNotificacionesActiveSubtab();
             }
         });
     });
@@ -3552,6 +3574,9 @@ function initAdminBlocks() {
 
     if (typeof initPensionesAdmin === 'function') {
         initPensionesAdmin();
+    }
+    if (typeof initNotificacionesAdmin === 'function') {
+        initNotificacionesAdmin();
     }
 
     // Subtabs de Finanzas
@@ -6518,3 +6543,727 @@ window.confirmarEliminarHistorial = confirmarEliminarHistorial;
 window.abrirModalSincronizarIndicadores = abrirModalSincronizarIndicadores;
 window.ejecutarSincronizacionIndicadores = ejecutarSincronizacionIndicadores;
 window.initPensionesAdmin = initPensionesAdmin;
+
+// =============================================================================
+// MÓDULO: NOTIFICACIONES MULTICANAL (Fase 2 - Consola Administrativa)
+// =============================================================================
+let notifEventosCache = [];
+let notifDestinatariosCache = [];
+let notifPlantillasCache = [];
+
+function canNotif(perm) {
+    return !window.userAdminPermissions || window.userAdminPermissions.has(perm);
+}
+
+function formatNotifCanalBadge(canal) {
+    if (canal === 'whatsapp') return '<span style="background:#dcfce7;color:#166534;padding:3px 9px;border-radius:12px;font-weight:700;font-size:0.8em;">WhatsApp</span>';
+    if (canal === 'sms') return '<span style="background:#e0f2fe;color:#075985;padding:3px 9px;border-radius:12px;font-weight:700;font-size:0.8em;">SMS</span>';
+    return '<span style="background:#ede9fe;color:#5b21b6;padding:3px 9px;border-radius:12px;font-weight:700;font-size:0.8em;">Correo</span>';
+}
+
+function formatNotifEstadoBadge(estado) {
+    if (estado === 'ENVIADO') return '<span style="background:#dcfce7;color:#166534;padding:3px 9px;border-radius:12px;font-weight:700;font-size:0.8em;">ENVIADO</span>';
+    if (estado === 'OMITIDO') return '<span style="background:#fef3c7;color:#92400e;padding:3px 9px;border-radius:12px;font-weight:700;font-size:0.8em;">OMITIDO</span>';
+    if (estado === 'ERROR') return '<span style="background:#fee2e2;color:#991b1b;padding:3px 9px;border-radius:12px;font-weight:700;font-size:0.8em;">ERROR</span>';
+    return `<span style="background:#f1f5f9;color:#475569;padding:3px 9px;border-radius:12px;font-weight:700;font-size:0.8em;">${escapeHTML(estado || '')}</span>`;
+}
+
+function formatNotifFecha(val) {
+    if (!val) return '-';
+    const d = new Date(val);
+    return Number.isNaN(d.getTime()) ? escapeHTML(String(val)) : d.toLocaleString('es-MX');
+}
+
+async function loadNotificacionesProveedoresStatus() {
+    const container = document.getElementById('admin-notif-proveedores-status');
+    if (!container) return;
+    if (!canNotif('notificaciones.read')) {
+        container.innerHTML = '';
+        return;
+    }
+    try {
+        const res = await fetch('/api/admin/notificaciones/estado-proveedores', { cache: 'no-store' });
+        const data = await res.json();
+        if (!res.ok || !data.proveedores) return;
+        const p = data.proveedores;
+        const renderChip = (label, icon, st) => {
+            const ok = st && st.configured;
+            const bg = ok ? '#f0fdf4' : '#f8fafc';
+            const border = ok ? '#86efac' : '#cbd5e1';
+            const color = ok ? '#166534' : '#475569';
+            const txt = ok ? 'Configurado en servidor' : (st && st.enabled ? 'Habilitado sin credenciales completas' : 'Deshabilitado en servidor');
+            return `<div style="background:${bg};border:1px solid ${border};color:${color};padding:6px 12px;border-radius:8px;font-size:0.83rem;font-weight:600;display:inline-flex;align-items:center;gap:6px;">
+                <i class="${icon}"></i><span>${escapeHTML(label)}:</span><span>${escapeHTML(txt)}</span>
+            </div>`;
+        };
+        container.innerHTML = [
+            renderChip('Correo (SMTP)', 'fas fa-envelope', p.email),
+            renderChip('WhatsApp (Meta Cloud)', 'fab fa-whatsapp', p.whatsapp),
+            renderChip('SMS (Adaptador)', 'fas fa-comment-sms', p.sms)
+        ].join('');
+    } catch (err) {
+        console.error('Error cargando estado de proveedores:', err);
+    }
+}
+
+async function loadNotificacionesEventos() {
+    const tbody = document.getElementById('admin-notif-eventos-tbody');
+    if (!tbody) return;
+    if (!canNotif('notificaciones.read')) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#64748b;">No tienes permiso para consultar eventos de notificaciones.</td></tr>';
+        return;
+    }
+    try {
+        const res = await fetch('/api/admin/notificaciones/eventos', { cache: 'no-store' });
+        const data = await res.json();
+        if (!res.ok) {
+            handleAdminError(res, data, 'Error al cargar eventos.');
+            return;
+        }
+        notifEventosCache = Array.isArray(data.eventos) ? data.eventos : [];
+        populateNotifEventoSelectors();
+
+        if (notifEventosCache.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#64748b;">Sin eventos registrados.</td></tr>';
+            return;
+        }
+
+        const allowUpdate = canNotif('notificaciones.update');
+        tbody.innerHTML = '';
+        notifEventosCache.forEach(ev => {
+            const tr = document.createElement('tr');
+            const mkChannelBtn = (canal) => {
+                const active = ev.canales && Number(ev.canales[canal]) === 1;
+                const dot = active ? '🟢 Activo' : '🔴 Inactivo';
+                const bg = active ? '#dcfce7' : '#fee2e2';
+                const fg = active ? '#166534' : '#991b1b';
+                const disabledAttr = allowUpdate ? '' : 'disabled';
+                return `<button type="button" class="btn-toggle-notif-canal" data-ev-id="${ev.id}" data-canal="${canal}" data-next="${active ? 0 : 1}" ${disabledAttr} style="background:${bg};color:${fg};border:1px solid ${active ? '#86efac' : '#fca5a5'};border-radius:14px;padding:4px 10px;font-weight:700;font-size:0.82rem;cursor:${allowUpdate ? 'pointer' : 'not-allowed'};">${dot}</button>`;
+            };
+
+            const evActive = Number(ev.activo) === 1;
+            const destSummary = `WA: ${ev.destinatarios_activos?.whatsapp || 0} | SMS: ${ev.destinatarios_activos?.sms || 0} | Mail: ${ev.destinatarios_activos?.email || 0}`;
+
+            tr.innerHTML = `
+                <td>
+                    <div style="font-weight:700;color:#1e293b;">${escapeHTML(ev.nombre)}</div>
+                    <div style="font-size:0.78rem;color:#64748b;"><code>${escapeHTML(ev.codigo)}</code></div>
+                </td>
+                <td style="text-align:center;">
+                    <button type="button" class="btn-toggle-notif-evento" data-ev-id="${ev.id}" data-next="${evActive ? 0 : 1}" ${allowUpdate ? '' : 'disabled'} style="background:${evActive ? '#dbeafe' : '#f1f5f9'};color:${evActive ? '#1e40af' : '#64748b'};border:1px solid #cbd5e1;border-radius:14px;padding:4px 10px;font-weight:700;font-size:0.82rem;cursor:${allowUpdate ? 'pointer' : 'not-allowed'};">
+                        ${evActive ? 'Activo' : 'Pausado'}
+                    </button>
+                </td>
+                <td style="text-align:center;">${mkChannelBtn('whatsapp')}</td>
+                <td style="text-align:center;">${mkChannelBtn('sms')}</td>
+                <td style="text-align:center;">${mkChannelBtn('email')}</td>
+                <td style="text-align:center;font-size:0.82rem;color:#475569;font-weight:600;">${escapeHTML(destSummary)}</td>
+            `;
+            tbody.appendChild(tr);
+        });
+
+        tbody.querySelectorAll('.btn-toggle-notif-evento').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                await toggleNotifEventoEstado(btn.dataset.evId, btn.dataset.next === '1');
+            });
+        });
+        tbody.querySelectorAll('.btn-toggle-notif-canal').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                await toggleNotifEventoCanal(btn.dataset.evId, btn.dataset.canal, btn.dataset.next === '1');
+            });
+        });
+    } catch (err) {
+        console.error('Error cargando eventos de notificaciones:', err);
+    }
+}
+
+async function toggleNotifEventoEstado(eventoId, activo) {
+    try {
+        const res = await fetch(`/api/admin/notificaciones/eventos/${eventoId}/estado`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ activo })
+        });
+        const data = await res.json();
+        if (!res.ok) return handleAdminError(res, data, 'Error al actualizar estado del evento.');
+        await loadNotificacionesEventos();
+    } catch (err) {
+        if (window.showModal) window.showModal('Error de red al cambiar estado del evento.');
+    }
+}
+
+async function toggleNotifEventoCanal(eventoId, canal, activo) {
+    try {
+        const res = await fetch(`/api/admin/notificaciones/eventos/${eventoId}/canales/${canal}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ activo })
+        });
+        const data = await res.json();
+        if (!res.ok) return handleAdminError(res, data, 'Error al actualizar canal del evento.');
+        await loadNotificacionesEventos();
+    } catch (err) {
+        if (window.showModal) window.showModal('Error de red al actualizar canal del evento.');
+    }
+}
+
+function populateNotifEventoSelectors() {
+    const selTpl = document.getElementById('admin-notif-filtro-evento-tpl');
+    if (selTpl) {
+        const prev = selTpl.value;
+        selTpl.innerHTML = '<option value="">Todos los eventos</option>';
+        notifEventosCache.forEach(ev => {
+            const opt = document.createElement('option');
+            opt.value = String(ev.id);
+            opt.textContent = ev.nombre;
+            selTpl.appendChild(opt);
+        });
+        if (prev) selTpl.value = prev;
+    }
+
+    const selPruebaEv = document.getElementById('admin-notif-prueba-evento');
+    if (selPruebaEv) {
+        const prev = selPruebaEv.value;
+        selPruebaEv.innerHTML = '<option value="">Mensaje genérico de prueba</option>';
+        notifEventosCache.forEach(ev => {
+            const opt = document.createElement('option');
+            opt.value = ev.codigo;
+            opt.textContent = ev.nombre;
+            selPruebaEv.appendChild(opt);
+        });
+        if (prev) selPruebaEv.value = prev;
+    }
+}
+
+function populateNotifPruebaDestinatarios() {
+    const selCanal = document.getElementById('admin-notif-prueba-canal');
+    const selDest = document.getElementById('admin-notif-prueba-destinatario');
+    if (!selCanal || !selDest) return;
+    const canal = selCanal.value;
+    const prev = selDest.value;
+    selDest.innerHTML = '<option value="">— Ingresar destino manual —</option>';
+    notifDestinatariosCache
+        .filter(d => d.canal === canal)
+        .forEach(d => {
+            const opt = document.createElement('option');
+            opt.value = String(d.id);
+            opt.textContent = `${d.nombre_etiqueta} (${d.destino})${d.activo ? '' : ' [Inactivo]'}`;
+            selDest.appendChild(opt);
+        });
+    if (prev) selDest.value = prev;
+}
+
+async function loadNotificacionesDestinatarios() {
+    const tbody = document.getElementById('admin-notif-destinatarios-tbody');
+    if (!tbody) return;
+    if (!canNotif('notificaciones.read')) {
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#64748b;">No tienes permiso para consultar destinatarios.</td></tr>';
+        return;
+    }
+    const canalFiltro = document.getElementById('admin-notif-filtro-canal-dest')?.value || '';
+    const qs = canalFiltro ? `?canal=${encodeURIComponent(canalFiltro)}` : '';
+    try {
+        const res = await fetch(`/api/admin/notificaciones/destinatarios${qs}`, { cache: 'no-store' });
+        const data = await res.json();
+        if (!res.ok) return handleAdminError(res, data, 'Error al cargar destinatarios.');
+
+        notifDestinatariosCache = Array.isArray(data.destinatarios) ? data.destinatarios : [];
+        populateNotifPruebaDestinatarios();
+
+        if (notifDestinatariosCache.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#64748b;">No hay destinatarios configurados para este filtro.</td></tr>';
+            return;
+        }
+
+        const allowUpdate = canNotif('notificaciones.update');
+        tbody.innerHTML = '';
+        notifDestinatariosCache.forEach(dest => {
+            const tr = document.createElement('tr');
+            const alcanceText = dest.recibe_todos_eventos
+                ? '<span style="background:#dbeafe;color:#1e40af;padding:3px 8px;border-radius:10px;font-size:0.78rem;font-weight:700;">Todos los eventos</span>'
+                : (dest.eventos && dest.eventos.length > 0
+                    ? dest.eventos.map(e => `<span style="background:#f1f5f9;color:#334155;padding:2px 7px;border-radius:8px;font-size:0.76rem;display:inline-block;margin:2px;">${escapeHTML(e.evento_nombre)}</span>`).join('')
+                    : '<span style="color:#94a3b8;font-size:0.8rem;">Sin eventos asignados</span>');
+
+            const isAct = Number(dest.activo) === 1;
+            const actionCell = document.createElement('td');
+            actionCell.style.textAlign = 'center';
+            actionCell.appendChild(createAdminActionButton({
+                type: 'edit',
+                icon: 'fas fa-pen',
+                title: 'Editar destinatario y eventos',
+                disabled: !allowUpdate,
+                onClick: () => abrirModalNotifDestinatario(dest)
+            }));
+            actionCell.appendChild(createAdminActionButton({
+                type: isAct ? 'toggle-active' : 'toggle-inactive',
+                icon: isAct ? 'fas fa-toggle-on' : 'fas fa-toggle-off',
+                title: isAct ? 'Desactivar destinatario' : 'Activar destinatario',
+                disabled: !allowUpdate,
+                onClick: () => toggleNotifDestinatarioEstado(dest.id, !isAct)
+            }));
+            actionCell.appendChild(createAdminActionButton({
+                type: 'delete',
+                icon: 'fas fa-trash',
+                title: 'Eliminar destinatario',
+                disabled: !allowUpdate,
+                onClick: () => confirmarEliminarNotifDestinatario(dest)
+            }));
+
+            tr.innerHTML = `
+                <td style="font-weight:700;color:#1e293b;">${escapeHTML(dest.nombre_etiqueta)}</td>
+                <td>${formatNotifCanalBadge(dest.canal)}</td>
+                <td><code>${escapeHTML(dest.destino)}</code></td>
+                <td>${alcanceText}</td>
+                <td style="text-align:center;">${isAct ? '<span style="color:#166534;font-weight:700;">Activo</span>' : '<span style="color:#991b1b;font-weight:700;">Inactivo</span>'}</td>
+                <td style="font-size:0.84rem;color:#64748b;">${escapeHTML(dest.notas || '-')}</td>
+            `;
+            tr.appendChild(actionCell);
+            tbody.appendChild(tr);
+        });
+    } catch (err) {
+        console.error('Error cargando destinatarios:', err);
+    }
+}
+
+async function abrirModalNotifDestinatario(dest = null) {
+    if (notifEventosCache.length === 0) {
+        await loadNotificacionesEventos();
+    }
+    const modal = document.getElementById('modal-notif-destinatario');
+    const titulo = document.getElementById('modal-notif-dest-titulo');
+    const idInp = document.getElementById('notif-dest-id');
+    const nomInp = document.getElementById('notif-dest-nombre');
+    const canalSel = document.getElementById('notif-dest-canal');
+    const destInp = document.getElementById('notif-dest-destino');
+    const notasInp = document.getElementById('notif-dest-notas');
+    const actChk = document.getElementById('notif-dest-activo');
+    const todosChk = document.getElementById('notif-dest-todos-eventos');
+    const evList = document.getElementById('notif-dest-eventos-list');
+    const evWrapper = document.getElementById('notif-dest-eventos-wrapper');
+    if (!modal || !evList) return;
+
+    const isEdit = Boolean(dest && dest.id);
+    titulo.textContent = isEdit ? 'Editar Destinatario' : 'Agregar Destinatario';
+    idInp.value = isEdit ? String(dest.id) : '';
+    nomInp.value = isEdit ? dest.nombre_etiqueta : '';
+    canalSel.value = isEdit ? dest.canal : 'whatsapp';
+    destInp.value = isEdit ? dest.destino : '';
+    notasInp.value = isEdit ? (dest.notas || '') : '';
+    actChk.checked = isEdit ? Number(dest.activo) === 1 : true;
+    todosChk.checked = isEdit ? Number(dest.recibe_todos_eventos) === 1 : false;
+
+    const selectedSet = new Set(isEdit && Array.isArray(dest.evento_ids) ? dest.evento_ids.map(Number) : []);
+    evList.innerHTML = '';
+    notifEventosCache.forEach(ev => {
+        const lbl = document.createElement('label');
+        lbl.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:0.84rem;color:#334155;cursor:pointer;';
+        lbl.innerHTML = `<input type="checkbox" class="notif-dest-evento-chk" value="${ev.id}" ${selectedSet.has(Number(ev.id)) ? 'checked' : ''}> <span>${escapeHTML(ev.nombre)}</span>`;
+        evList.appendChild(lbl);
+    });
+
+    if (evWrapper) evWrapper.style.display = todosChk.checked ? 'none' : 'block';
+    modal.style.display = 'flex';
+}
+
+async function toggleNotifDestinatarioEstado(id, activo) {
+    try {
+        const res = await fetch(`/api/admin/notificaciones/destinatarios/${id}/estado`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ activo })
+        });
+        const data = await res.json();
+        if (!res.ok) return handleAdminError(res, data, 'Error al cambiar estado.');
+        await loadNotificacionesDestinatarios();
+        await loadNotificacionesEventos();
+    } catch (err) {
+        if (window.showModal) window.showModal('Error de red al cambiar estado.');
+    }
+}
+
+async function confirmarEliminarNotifDestinatario(dest) {
+    const confirmed = await window.showConfirm(
+        `¿Eliminar el destinatario "${dest.nombre_etiqueta}" (${dest.destino})?`,
+        {
+            title: 'Eliminar destinatario',
+            subtext: 'El historial de envíos anteriores se conservará íntegro para auditoría.',
+            confirmText: 'Eliminar',
+            cancelText: 'Cancelar',
+            confirmClass: 'custom-modal-btn danger'
+        }
+    );
+    if (!confirmed) return;
+    try {
+        const res = await fetch(`/api/admin/notificaciones/destinatarios/${dest.id}`, { method: 'DELETE' });
+        const data = await res.json();
+        if (!res.ok) return handleAdminError(res, data, 'Error al eliminar destinatario.');
+        await loadNotificacionesDestinatarios();
+        await loadNotificacionesEventos();
+    } catch (err) {
+        if (window.showModal) window.showModal('Error de red al eliminar destinatario.');
+    }
+}
+
+async function loadNotificacionesPlantillas() {
+    const tbody = document.getElementById('admin-notif-plantillas-tbody');
+    if (!tbody) return;
+    if (!canNotif('notificaciones.read')) {
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#64748b;">No tienes permiso para consultar plantillas.</td></tr>';
+        return;
+    }
+    const evId = document.getElementById('admin-notif-filtro-evento-tpl')?.value || '';
+    const qs = evId ? `?evento_id=${encodeURIComponent(evId)}` : '';
+    try {
+        const res = await fetch(`/api/admin/notificaciones/plantillas${qs}`, { cache: 'no-store' });
+        const data = await res.json();
+        if (!res.ok) return handleAdminError(res, data, 'Error al cargar plantillas.');
+        notifPlantillasCache = Array.isArray(data.plantillas) ? data.plantillas : [];
+
+        if (notifPlantillasCache.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#64748b;">Sin plantillas registradas.</td></tr>';
+            return;
+        }
+
+        const allowUpdate = canNotif('notificaciones.update');
+        tbody.innerHTML = '';
+        notifPlantillasCache.forEach(tpl => {
+            const tr = document.createElement('tr');
+            const metaInfo = tpl.canal === 'email'
+                ? (tpl.asunto || '-')
+                : (tpl.canal === 'whatsapp'
+                    ? (tpl.whatsapp_template_name ? `<code>${escapeHTML(tpl.whatsapp_template_name)}</code>` : '-')
+                    : '-');
+            const bodyPreview = String(tpl.cuerpo || '').length > 90
+                ? String(tpl.cuerpo).slice(0, 90) + '...'
+                : String(tpl.cuerpo || '');
+            const actionCell = document.createElement('td');
+            actionCell.style.textAlign = 'center';
+            actionCell.appendChild(createAdminActionButton({
+                type: 'edit',
+                icon: 'fas fa-pen',
+                title: 'Editar plantilla',
+                disabled: !allowUpdate,
+                onClick: () => abrirModalNotifPlantilla(tpl)
+            }));
+
+            tr.innerHTML = `
+                <td style="font-weight:600;color:#1e293b;">${escapeHTML(tpl.evento_nombre)}</td>
+                <td>${formatNotifCanalBadge(tpl.canal)}</td>
+                <td style="font-size:0.84rem;color:#334155;">${metaInfo}</td>
+                <td style="font-size:0.83rem;color:#475569;white-space:pre-line;">${escapeHTML(bodyPreview)}</td>
+                <td style="text-align:center;">${tpl.activo ? '<span style="color:#166534;font-weight:700;">Activa</span>' : '<span style="color:#64748b;">Inactiva</span>'}</td>
+                <td style="text-align:center;">v${Number(tpl.version || 1)}</td>
+            `;
+            tr.appendChild(actionCell);
+            tbody.appendChild(tr);
+        });
+    } catch (err) {
+        console.error('Error cargando plantillas:', err);
+    }
+}
+
+function abrirModalNotifPlantilla(tpl) {
+    const modal = document.getElementById('modal-notif-plantilla');
+    const titulo = document.getElementById('modal-notif-tpl-titulo');
+    const varsDiv = document.getElementById('notif-tpl-vars-disponibles');
+    const asuntoGroup = document.getElementById('notif-tpl-asunto-group');
+    const waGroup = document.getElementById('notif-tpl-whatsapp-group');
+    if (!modal || !tpl) return;
+
+    titulo.textContent = `Editar Plantilla — ${tpl.evento_nombre} (${tpl.canal.toUpperCase()})`;
+    document.getElementById('notif-tpl-evento-id').value = String(tpl.evento_id);
+    document.getElementById('notif-tpl-canal').value = tpl.canal;
+    document.getElementById('notif-tpl-asunto').value = tpl.asunto || '';
+    document.getElementById('notif-tpl-cuerpo').value = tpl.cuerpo || '';
+    document.getElementById('notif-tpl-activo').checked = Number(tpl.activo) === 1;
+
+    const avail = Array.isArray(tpl.variables_disponibles) ? tpl.variables_disponibles : [];
+    const displayVars = avail.includes('fecha') ? avail : [...avail, 'fecha'];
+    varsDiv.innerHTML = displayVars.map(v => `<code style="background:#e2e8f0;color:#1e293b;padding:2px 7px;border-radius:6px;font-size:0.8rem;">{{${escapeHTML(v)}}}</code>`).join('');
+
+    asuntoGroup.style.display = tpl.canal === 'email' ? 'block' : 'none';
+    if (tpl.canal === 'whatsapp') {
+        waGroup.style.display = 'block';
+        document.getElementById('notif-tpl-wa-name').value = tpl.whatsapp_template_name || '';
+        document.getElementById('notif-tpl-wa-lang').value = tpl.whatsapp_template_lang || 'es_MX';
+        const waVars = Array.isArray(tpl.whatsapp_template_vars) ? tpl.whatsapp_template_vars : [];
+        document.getElementById('notif-tpl-wa-vars').value = waVars.join(', ');
+    } else {
+        waGroup.style.display = 'none';
+    }
+
+    modal.style.display = 'flex';
+}
+
+async function loadNotificacionesHistorial() {
+    const tbody = document.getElementById('admin-notif-historial-tbody');
+    if (!tbody) return;
+    if (!canNotif('notificaciones.logs')) {
+        tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:#64748b;">No tienes permiso para consultar el historial de auditoría.</td></tr>';
+        return;
+    }
+
+    const canal = document.getElementById('admin-notif-hist-canal')?.value || '';
+    const estado = document.getElementById('admin-notif-hist-estado')?.value || '';
+    const esPrueba = document.getElementById('admin-notif-hist-prueba')?.value || 'todos';
+
+    const params = new URLSearchParams();
+    if (canal) params.set('canal', canal);
+    if (estado) params.set('estado', estado);
+    if (esPrueba !== 'todos') params.set('es_prueba', esPrueba);
+    params.set('limit', '50');
+
+    try {
+        const res = await fetch(`/api/admin/notificaciones/historial?${params.toString()}`, { cache: 'no-store' });
+        const data = await res.json();
+        if (!res.ok) return handleAdminError(res, data, 'Error al cargar historial.');
+        const rows = Array.isArray(data.registros) ? data.registros : [];
+        if (rows.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:#64748b;">No existen envíos registrados en el historial.</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = '';
+        rows.forEach(r => {
+            const tr = document.createElement('tr');
+            const tipoBadge = Number(r.es_prueba) === 1
+                ? '<span style="background:#e0e7ff;color:#3730a3;padding:2px 8px;border-radius:10px;font-size:0.78rem;font-weight:700;">Prueba</span>'
+                : '<span style="background:#f1f5f9;color:#475569;padding:2px 8px;border-radius:10px;font-size:0.78rem;font-weight:600;">Real</span>';
+            const destTxt = r.destinatario_nombre
+                ? `${escapeHTML(r.destinatario_nombre)} (${escapeHTML(r.destinatario_destino)})`
+                : escapeHTML(r.destinatario_destino);
+            const detailTxt = r.error_codigo ? `[${r.error_codigo}] ${r.detalle_respuesta || ''}` : (r.detalle_respuesta || '-');
+
+            tr.innerHTML = `
+                <td style="font-size:0.82rem;white-space:nowrap;">${formatNotifFecha(r.created_at)}</td>
+                <td><code>${escapeHTML(r.evento_codigo)}</code></td>
+                <td>${formatNotifCanalBadge(r.canal)}</td>
+                <td style="font-size:0.84rem;">${destTxt}</td>
+                <td style="text-align:center;">${tipoBadge}</td>
+                <td style="text-align:center;">${formatNotifEstadoBadge(r.estado)}</td>
+                <td style="font-size:0.82rem;">${escapeHTML(r.proveedor || '-')}</td>
+                <td style="font-size:0.78rem;"><code>${escapeHTML(r.provider_message_id || '-')}</code></td>
+                <td style="text-align:right;font-size:0.82rem;">${r.duracion_ms !== null && r.duracion_ms !== undefined ? `${Number(r.duracion_ms)} ms` : '-'}</td>
+                <td style="font-size:0.82rem;color:#475569;max-width:260px;">${escapeHTML(detailTxt)}</td>
+            `;
+            tbody.appendChild(tr);
+        });
+    } catch (err) {
+        console.error('Error cargando historial:', err);
+    }
+}
+
+async function enviarNotificacionPruebaAdmin() {
+    if (!canNotif('notificaciones.test')) {
+        if (window.showModal) window.showModal(STANDARD_UNAUTHORIZED_MESSAGE);
+        return;
+    }
+    const canal = document.getElementById('admin-notif-prueba-canal')?.value || 'email';
+    const destId = document.getElementById('admin-notif-prueba-destinatario')?.value || '';
+    const destino = document.getElementById('admin-notif-prueba-destino')?.value?.trim() || '';
+    const eventoCodigo = document.getElementById('admin-notif-prueba-evento')?.value || '';
+    const resBox = document.getElementById('admin-notif-prueba-resultado');
+
+    if (!destId && !destino) {
+        if (window.showModal) window.showModal('Selecciona un destinatario o escribe un destino válido.');
+        return;
+    }
+
+    try {
+        const res = await fetch('/api/admin/notificaciones/prueba', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                canal,
+                destinatario_id: destId ? parseInt(destId, 10) : null,
+                destino: destId ? null : destino,
+                evento_codigo: eventoCodigo || null
+            })
+        });
+        const data = await res.json();
+        if (!res.ok) return handleAdminError(res, data, 'Error ejecutando prueba de notificación.');
+
+        const r = data.resultado || {};
+        if (resBox) {
+            resBox.style.display = 'block';
+            resBox.innerHTML = `<div style="padding:10px 12px;border-radius:8px;border:1px solid #cbd5e1;background:#ffffff;font-size:0.86rem;">
+                ${formatNotifEstadoBadge(r.estado)} <strong>${escapeHTML(r.canal?.toUpperCase() || canal)}</strong> → <code>${escapeHTML(r.destino || '')}</code>
+                | Proveedor: <code>${escapeHTML(r.proveedor || '-')}</code>
+                ${r.messageId ? `| ID: <code>${escapeHTML(r.messageId)}</code>` : ''}
+                <div style="margin-top:4px;color:#475569;">${escapeHTML(r.detail || '')}</div>
+            </div>`;
+        }
+        await loadNotificacionesHistorial();
+    } catch (err) {
+        if (window.showModal) window.showModal('Error de red al enviar notificación de prueba.');
+    }
+}
+
+async function loadNotificacionesActiveSubtab() {
+    const btnAddDest = document.getElementById('admin-notif-btn-nuevo-dest');
+    if (btnAddDest) {
+        const allowUpdate = canNotif('notificaciones.update');
+        btnAddDest.disabled = !allowUpdate;
+        btnAddDest.style.opacity = allowUpdate ? '1' : '0.5';
+        btnAddDest.style.cursor = allowUpdate ? 'pointer' : 'not-allowed';
+    }
+    const btnSendPrueba = document.getElementById('admin-notif-btn-enviar-prueba');
+    if (btnSendPrueba) {
+        const allowTest = canNotif('notificaciones.test');
+        btnSendPrueba.disabled = !allowTest;
+        btnSendPrueba.style.opacity = allowTest ? '1' : '0.5';
+        btnSendPrueba.style.cursor = allowTest ? 'pointer' : 'not-allowed';
+    }
+    await loadNotificacionesProveedoresStatus();
+    const activeBtn = document.querySelector('.admin-notif-subtab-btn.active');
+    const target = activeBtn ? activeBtn.getAttribute('data-notiftab') : 'admin-notif-eventos';
+    if (target === 'admin-notif-eventos') await loadNotificacionesEventos();
+    else if (target === 'admin-notif-destinatarios') {
+        if (notifEventosCache.length === 0) await loadNotificacionesEventos();
+        await loadNotificacionesDestinatarios();
+    } else if (target === 'admin-notif-plantillas') {
+        if (notifEventosCache.length === 0) await loadNotificacionesEventos();
+        await loadNotificacionesPlantillas();
+    } else if (target === 'admin-notif-auditoria') {
+        if (notifEventosCache.length === 0) await loadNotificacionesEventos();
+        if (notifDestinatariosCache.length === 0) await loadNotificacionesDestinatarios();
+        await loadNotificacionesHistorial();
+    }
+}
+
+function initNotificacionesAdmin() {
+    const subtabBtns = document.querySelectorAll('.admin-notif-subtab-btn');
+    subtabBtns.forEach(btn => {
+        if (btn.dataset.configured) return;
+        btn.dataset.configured = 'true';
+        btn.addEventListener('click', () => {
+            const target = btn.getAttribute('data-notiftab');
+            subtabBtns.forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            document.querySelectorAll('.admin-notif-content').forEach(c => c.style.display = 'none');
+            const targetEl = document.getElementById(target);
+            if (targetEl) targetEl.style.display = 'block';
+            loadNotificacionesActiveSubtab();
+        });
+    });
+
+    const bindClick = (id, fn) => {
+        const el = document.getElementById(id);
+        if (el && !el.dataset.configured) {
+            el.dataset.configured = 'true';
+            el.addEventListener('click', fn);
+        }
+    };
+
+    bindClick('admin-notif-btn-refresh-eventos', () => {
+        loadNotificacionesProveedoresStatus();
+        loadNotificacionesEventos();
+    });
+    bindClick('admin-notif-btn-nuevo-dest', () => abrirModalNotifDestinatario(null));
+    bindClick('admin-notif-btn-refresh-hist', () => loadNotificacionesHistorial());
+    bindClick('admin-notif-btn-enviar-prueba', () => enviarNotificacionPruebaAdmin());
+    bindClick('btn-cerrar-modal-notif-dest', () => { document.getElementById('modal-notif-destinatario').style.display = 'none'; });
+    bindClick('btn-cancelar-modal-notif-dest', () => { document.getElementById('modal-notif-destinatario').style.display = 'none'; });
+    bindClick('btn-cerrar-modal-notif-tpl', () => { document.getElementById('modal-notif-plantilla').style.display = 'none'; });
+    bindClick('btn-cancelar-modal-notif-tpl', () => { document.getElementById('modal-notif-plantilla').style.display = 'none'; });
+
+    const bindChange = (id, fn) => {
+        const el = document.getElementById(id);
+        if (el && !el.dataset.configured) {
+            el.dataset.configured = 'true';
+            el.addEventListener('change', fn);
+        }
+    };
+    bindChange('admin-notif-filtro-canal-dest', () => loadNotificacionesDestinatarios());
+    bindChange('admin-notif-filtro-evento-tpl', () => loadNotificacionesPlantillas());
+    bindChange('admin-notif-hist-canal', () => loadNotificacionesHistorial());
+    bindChange('admin-notif-hist-estado', () => loadNotificacionesHistorial());
+    bindChange('admin-notif-hist-prueba', () => loadNotificacionesHistorial());
+    bindChange('admin-notif-prueba-canal', () => populateNotifPruebaDestinatarios());
+
+    const todosChk = document.getElementById('notif-dest-todos-eventos');
+    if (todosChk && !todosChk.dataset.configured) {
+        todosChk.dataset.configured = 'true';
+        todosChk.addEventListener('change', () => {
+            const wrapper = document.getElementById('notif-dest-eventos-wrapper');
+            if (wrapper) wrapper.style.display = todosChk.checked ? 'none' : 'block';
+        });
+    }
+
+    const formDest = document.getElementById('form-notif-destinatario');
+    if (formDest && !formDest.dataset.configured) {
+        formDest.dataset.configured = 'true';
+        formDest.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const id = document.getElementById('notif-dest-id').value;
+            const recibeTodos = document.getElementById('notif-dest-todos-eventos').checked;
+            const eventoIds = Array.from(document.querySelectorAll('.notif-dest-evento-chk:checked')).map(c => parseInt(c.value, 10));
+            const payload = {
+                nombre_etiqueta: document.getElementById('notif-dest-nombre').value.trim(),
+                canal: document.getElementById('notif-dest-canal').value,
+                destino: document.getElementById('notif-dest-destino').value.trim(),
+                notas: document.getElementById('notif-dest-notas').value.trim(),
+                activo: document.getElementById('notif-dest-activo').checked,
+                recibe_todos_eventos: recibeTodos,
+                evento_ids: recibeTodos ? [] : eventoIds
+            };
+            const url = id ? `/api/admin/notificaciones/destinatarios/${id}` : '/api/admin/notificaciones/destinatarios';
+            const method = id ? 'PUT' : 'POST';
+            try {
+                const res = await fetch(url, {
+                    method,
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json();
+                if (!res.ok) return handleAdminError(res, data, 'Error al guardar destinatario.');
+                document.getElementById('modal-notif-destinatario').style.display = 'none';
+                await loadNotificacionesDestinatarios();
+                await loadNotificacionesEventos();
+            } catch (err) {
+                if (window.showModal) window.showModal('Error de red al guardar destinatario.');
+            }
+        });
+    }
+
+    const formTpl = document.getElementById('form-notif-plantilla');
+    if (formTpl && !formTpl.dataset.configured) {
+        formTpl.dataset.configured = 'true';
+        formTpl.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const eventoId = document.getElementById('notif-tpl-evento-id').value;
+            const canal = document.getElementById('notif-tpl-canal').value;
+            const payload = {
+                asunto: canal === 'email' ? document.getElementById('notif-tpl-asunto').value : null,
+                cuerpo: document.getElementById('notif-tpl-cuerpo').value,
+                activo: document.getElementById('notif-tpl-activo').checked
+            };
+            if (canal === 'whatsapp') {
+                payload.whatsapp_template_name = document.getElementById('notif-tpl-wa-name').value;
+                payload.whatsapp_template_lang = document.getElementById('notif-tpl-wa-lang').value;
+                payload.whatsapp_template_vars = document.getElementById('notif-tpl-wa-vars').value;
+            }
+            try {
+                const res = await fetch(`/api/admin/notificaciones/plantillas/${eventoId}/${canal}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json();
+                if (!res.ok) return handleAdminError(res, data, 'Error al guardar plantilla.');
+                document.getElementById('modal-notif-plantilla').style.display = 'none';
+                await loadNotificacionesPlantillas();
+            } catch (err) {
+                if (window.showModal) window.showModal('Error de red al guardar plantilla.');
+            }
+        });
+    }
+}
+
+window.loadNotificacionesEventos = loadNotificacionesEventos;
+window.loadNotificacionesDestinatarios = loadNotificacionesDestinatarios;
+window.loadNotificacionesPlantillas = loadNotificacionesPlantillas;
+window.loadNotificacionesHistorial = loadNotificacionesHistorial;
+window.loadNotificacionesActiveSubtab = loadNotificacionesActiveSubtab;
+window.initNotificacionesAdmin = initNotificacionesAdmin;
