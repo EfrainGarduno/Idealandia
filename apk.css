@@ -1,0 +1,260 @@
+﻿/* IDEALANDIA APK - ESTILOS EXCLUSIVOS ANDROID */
+
+.apk-mode body {
+    box-sizing: border-box;
+    overflow-x: hidden;
+}
+
+.apk-mode #content-area {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 100vh;
+    padding: 18px 16px calc(105px + env(safe-area-inset-bottom));
+    overflow-x: hidden;
+}
+
+.apk-mode #mobile-menu-btn {
+    display: none !important;
+}
+
+.apk-mode .new-home-section,
+.apk-mode .home-hero-container {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+.apk-mode .home-hero-container {
+    border-radius: 20px;
+    overflow: hidden;
+}
+
+.apk-mode .home-hero-img {
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    display: block;
+    object-fit: cover;
+}
+
+.apk-mode .home-interactive-btn {
+    min-height: 46px;
+    border-radius: 14px;
+    box-sizing: border-box;
+}
+
+.apk-mode #apk-bottom-nav {
+    position: fixed;
+    z-index: 3000;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    align-items: stretch;
+    justify-content: space-around;
+    gap: 2px;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 9px 7px calc(9px + env(safe-area-inset-bottom));
+    background: rgba(255,255,255,0.97);
+    border-top: 1px solid rgba(30,35,55,0.10);
+    box-shadow: 0 -5px 20px rgba(25,30,55,0.08);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+}
+
+.apk-mode .apk-nav-button {
+    appearance: none;
+    -webkit-appearance: none;
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 53px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 5px 2px;
+    border: 0;
+    border-radius: 13px;
+    background: transparent;
+    color: #73788a;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.apk-mode .apk-nav-button i {
+    font-size: 19px;
+    line-height: 1;
+}
+
+.apk-mode .apk-nav-button span {
+    white-space: nowrap;
+}
+
+.apk-mode .apk-nav-button.active {
+    color: #6546d9;
+    background: rgba(101,70,217,0.09);
+}
+
+.apk-mode .apk-nav-button:focus-visible {
+    outline: 2px solid #6546d9;
+    outline-offset: -2px;
+}
+
+.apk-mode .apk-nav-button[hidden] {
+    display: none !important;
+}
+
+.apk-mode .content-section {
+    box-sizing: border-box;
+    max-width: 100%;
+}
+
+.apk-mode button,
+.apk-mode a {
+    -webkit-tap-highlight-color: transparent;
+}
+
+.apk-mode input,
+.apk-mode select,
+.apk-mode textarea {
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+
+
+/* IDEALITA: DISTRIBUCIÓN DEL CHAT EN ANDROID */
+.apk-mode #content-area:has(#chat[style*="display: block"]),
+.apk-mode #content-area:has(#chat[style*="display: flex"]) {
+    min-height: 0;
+    height: 100dvh;
+    overflow: hidden;
+}
+
+.apk-mode #chat.content-section {
+    flex: 1 1 auto;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    padding: 0;
+    margin: 0;
+    align-items: stretch;
+    overflow: hidden;
+}
+
+.apk-mode #chat-container {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.apk-mode #avatar-container {
+    flex: 0 0 90px;
+    height: 90px;
+    min-height: 0;
+    width: 100%;
+}
+
+.apk-mode #avatar-visual-wrapper {
+    max-height: 90px;
+}
+
+.apk-mode #chat-main-area {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.apk-mode #chat-history {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    width: 100%;
+    min-height: 0;
+    padding: 12px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    background: #fff;
+    box-sizing: border-box;
+}
+
+.apk-mode #chat-history .message {
+    flex: 0 0 auto;
+    max-width: 90%;
+    font-size: 15px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    visibility: visible;
+    opacity: 1;
+}
+
+.apk-mode #chat-history .user-message {
+    color: #fff;
+    background-color: #007bff;
+}
+
+.apk-mode #chat-history .idealita-message,
+.apk-mode #chat-history .thinking-message {
+    color: #222;
+    background-color: #e9ecef;
+}
+
+.apk-mode #chat-controls-wrapper {
+    flex: 0 0 auto;
+    width: 100%;
+    padding-bottom: env(safe-area-inset-bottom);
+    box-sizing: border-box;
+}
+
+@media (max-width: 380px) {
+    .apk-mode #content-area {
+        padding-left: 12px;
+        padding-right: 12px;
+    }
+
+    .apk-mode .apk-nav-button {
+        font-size: 10px;
+    }
+
+    .apk-mode .apk-nav-button i {
+        font-size: 18px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .apk-mode #apk-bottom-nav,
+    .apk-mode #apk-bottom-nav * {
+        animation: none !important;
+        transition: none !important;
+    }
+}
+
+
+/* Etiqueta de Idealita: posición lateral para no cubrir su rostro */
+.apk-mode #avatar-container .soy-idealita-label {
+    left: 12px;
+    right: auto;
+    top: 10px;
+    transform: none;
+    max-width: calc(100% - 24px);
+    padding: 5px 10px;
+    font-size: 12px;
+    box-sizing: border-box;
+}
