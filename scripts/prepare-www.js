@@ -23,7 +23,9 @@ const ROOT_FILES = [
     'motorFinanciero.js',
     'simuladorFinanciero.js',
     'universo_creativo.js',
-    'audio-worklet-processor.js'
+    'audio-worklet-processor.js',
+    'apk.css',
+    'apk.js'
 ];
 
 function ensureDir(dirPath) {

@@ -391,8 +391,35 @@ async function runAllTests() {
         const { window: realWin } = realDom;
         realWin.eval(adminJsContent);
 
-        const adminTables = realWin.document.querySelectorAll('.admin-table');
-        assert.strictEqual(adminTables.length, 6, "Deben existir exactamente 6 tablas .admin-table en index.html");
+
+        // Revisar únicamente las seis tablas de la Consola administrativa.
+        const consolaAdmin = realWin.document.getElementById('admin-block-consola');
+        assert(consolaAdmin, "Debe existir el bloque admin-block-consola");
+
+        const adminTabIds = [
+            'admin-usuarios',
+            'admin-roles',
+            'admin-permisos',
+            'admin-funcionalidades',
+            'admin-menus',
+            'admin-accesos'
+        ];
+
+        const adminTables = adminTabIds.map((tabId) => {
+            const tab = consolaAdmin.querySelector(`#${tabId}`);
+            assert(tab, `Debe existir la pestaña administrativa ${tabId}`);
+
+            const table = tab.querySelector('table.admin-table');
+            assert(table, `Debe existir una tabla .admin-table en la pestaña ${tabId}`);
+
+            return table;
+        });
+
+        assert.strictEqual(
+            adminTables.length,
+            6,
+            "Deben verificarse las seis tablas de la Consola administrativa"
+        );
 
         adminTables.forEach((t) => {
             realWin.makeAdminTableSortable(t);
