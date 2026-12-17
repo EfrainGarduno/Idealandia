@@ -6905,6 +6905,188 @@ async function confirmarEliminarNotifDestinatario(dest) {
     }
 }
 
+function initNotifTableBulkDelete({
+    tableSelector,
+    toolbarId,
+    rows,
+    getId,
+    isDeletable,
+    getProtectedReason,
+    getLabel,
+    dependencyNote,
+    endpointSingle,
+    endpointBulk,
+    canDelete,
+    onDeleted,
+    appendActionCell = false
+}) {
+    const tbody = document.querySelector(tableSelector);
+    if (!tbody) return;
+    const table = tbody.closest('table');
+    if (!table) return;
+
+    const theadRow = table.querySelector('thead tr');
+    if (theadRow && !theadRow.querySelector('th.notif-bulk-th')) {
+        const th = document.createElement('th');
+        th.className = 'notif-bulk-th';
+        th.style.width = '36px';
+        th.style.textAlign = 'center';
+        th.innerHTML = '<input type="checkbox" class="notif-bulk-select-all" title="Seleccionar todos visibles">';
+        theadRow.insertBefore(th, theadRow.firstChild);
+    }
+    if (appendActionCell && theadRow && !theadRow.querySelector('th.notif-bulk-action-th')) {
+        const thAct = document.createElement('th');
+        thAct.className = 'notif-bulk-action-th';
+        thAct.style.textAlign = 'center';
+        thAct.textContent = 'Acciones';
+        theadRow.appendChild(thAct);
+    }
+
+    let toolbar = document.getElementById(toolbarId);
+    if (!toolbar) {
+        toolbar = document.createElement('div');
+        toolbar.id = toolbarId;
+        toolbar.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0;padding:8px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;flex-wrap:wrap;';
+        toolbar.innerHTML = `
+            <div style="display:flex;align-items:center;gap:10px;">
+                <label style="display:flex;align-items:center;gap:6px;font-size:0.85rem;color:#334155;cursor:pointer;margin:0;">
+                    <input type="checkbox" class="notif-toolbar-select-all">
+                    <span>Seleccionar todos visibles</span>
+                </label>
+                <span class="notif-bulk-count" style="font-size:0.82rem;color:#475569;font-weight:600;">Seleccionados: 0</span>
+            </div>
+            <button type="button" class="btn-secondary notif-bulk-delete-btn" disabled style="background:#fee2e2;color:#991b1b;border:1px solid #fecaca;padding:6px 12px;border-radius:6px;font-size:0.83rem;font-weight:600;cursor:pointer;">
+                <i class="fas fa-trash"></i> Eliminar seleccionados (0)
+            </button>
+        `;
+        const wrapper = table.parentElement;
+        if (wrapper) wrapper.insertBefore(toolbar, table);
+    }
+
+    const selectedIds = new Set();
+    const trList = Array.from(tbody.querySelectorAll('tr'));
+    const selectAllHeader = theadRow ? theadRow.querySelector('.notif-bulk-select-all') : null;
+    const selectAllToolbar = toolbar.querySelector('.notif-toolbar-select-all');
+    const countEl = toolbar.querySelector('.notif-bulk-count');
+    const bulkBtn = toolbar.querySelector('.notif-bulk-delete-btn');
+
+    function syncBulkUi() {
+        const count = selectedIds.size;
+        if (countEl) countEl.textContent = `Seleccionados: ${count}`;
+        if (bulkBtn) {
+            bulkBtn.disabled = !canDelete || count === 0;
+            bulkBtn.innerHTML = `<i class="fas fa-trash"></i> Eliminar seleccionados (${count})`;
+        }
+        const checkables = Array.from(tbody.querySelectorAll('input.notif-row-checkbox:not(:disabled)'));
+        const allChecked = checkables.length > 0 && checkables.every(cb => cb.checked);
+        if (selectAllHeader) selectAllHeader.checked = allChecked;
+        if (selectAllToolbar) selectAllToolbar.checked = allChecked;
+    }
+
+    async function ejecutarEliminacion(idsToDelete, isBulk) {
+        if (!canDelete) {
+            if (window.showModal) window.showModal(STANDARD_UNAUTHORIZED_MESSAGE);
+            return;
+        }
+        if (!idsToDelete.length) return;
+        const msg = isBulk
+            ? `¿Eliminar ${idsToDelete.length} registro(s) seleccionado(s)?\n\n${dependencyNote}`
+            : `¿Eliminar el registro #${idsToDelete[0]}?\n\n${dependencyNote}`;
+        const ok = window.showConfirm
+            ? await window.showConfirm(msg, { title: 'Confirmar eliminación', confirmText: 'Eliminar', cancelText: 'Cancelar', confirmClass: 'custom-modal-btn danger' })
+            : window.confirm(msg);
+        if (!ok) return;
+
+        try {
+            const res = isBulk
+                ? await fetch(endpointBulk, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ids: idsToDelete })
+                })
+                : await fetch(endpointSingle(idsToDelete[0]), { method: 'DELETE' });
+            const data = await res.json();
+            if (!res.ok) return handleAdminError(res, data, 'Error al eliminar registros.');
+
+            const elimCount = (data.eliminados || []).length;
+            const bloqList = data.bloqueados || [];
+            let summary = `Eliminados: ${elimCount}.`;
+            if (bloqList.length > 0) {
+                summary += `\nBloqueados / protegidos (${bloqList.length}):\n` + bloqList.map(b => `- #${b.id}: ${b.motivo}`).join('\n');
+            }
+            if (window.showModal) window.showModal(summary);
+            if (typeof onDeleted === 'function') await onDeleted();
+        } catch (err) {
+            if (window.showModal) window.showModal('Error de red al eliminar registros.');
+        }
+    }
+
+    trList.forEach((tr, idx) => {
+        const row = rows[idx];
+        if (!row) return;
+        const id = getId(row);
+        const deletable = isDeletable(row);
+
+        const tdCheck = document.createElement('td');
+        tdCheck.style.textAlign = 'center';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.className = 'notif-row-checkbox';
+        cb.disabled = !deletable || !canDelete;
+        if (!deletable) cb.title = getProtectedReason(row);
+        cb.addEventListener('change', () => {
+            if (cb.checked) selectedIds.add(id);
+            else selectedIds.delete(id);
+            syncBulkUi();
+        });
+        tdCheck.appendChild(cb);
+        tr.insertBefore(tdCheck, tr.firstChild);
+
+        let actionTd = appendActionCell ? document.createElement('td') : tr.lastElementChild;
+        if (appendActionCell) {
+            actionTd.style.textAlign = 'center';
+            tr.appendChild(actionTd);
+        }
+        if (actionTd) {
+            if (deletable) {
+                const delBtn = createAdminActionButton({
+                    type: 'delete',
+                    icon: 'fas fa-trash',
+                    title: `Eliminar ${getLabel(row)}`,
+                    disabled: !canDelete,
+                    onClick: () => ejecutarEliminacion([id], false)
+                });
+                actionTd.appendChild(delBtn);
+            } else {
+                const badge = document.createElement('span');
+                badge.title = getProtectedReason(row);
+                badge.style.cssText = 'display:inline-block;margin-left:4px;padding:2px 6px;border-radius:6px;background:#f1f5f9;color:#64748b;font-size:0.72rem;font-weight:600;';
+                badge.textContent = 'Protegido';
+                actionTd.appendChild(badge);
+            }
+        }
+    });
+
+    function toggleAll(checked) {
+        const checkables = Array.from(tbody.querySelectorAll('input.notif-row-checkbox:not(:disabled)'));
+        selectedIds.clear();
+        checkables.forEach((cb) => {
+            cb.checked = checked;
+            if (checked) {
+                const tr = cb.closest('tr');
+                const idx = trList.indexOf(tr);
+                if (idx !== -1 && rows[idx]) selectedIds.add(getId(rows[idx]));
+            }
+        });
+        syncBulkUi();
+    }
+
+    if (selectAllHeader) selectAllHeader.onchange = () => toggleAll(selectAllHeader.checked);
+    if (selectAllToolbar) selectAllToolbar.onchange = () => toggleAll(selectAllToolbar.checked);
+    if (bulkBtn) bulkBtn.onclick = () => ejecutarEliminacion(Array.from(selectedIds), true);
+    syncBulkUi();
+}
+
 async function loadNotificacionesPlantillas() {
     const tbody = document.getElementById('admin-notif-plantillas-tbody');
     if (!tbody) return;
@@ -6957,6 +7139,20 @@ async function loadNotificacionesPlantillas() {
             `;
             tr.appendChild(actionCell);
             tbody.appendChild(tr);
+        });
+        initNotifTableBulkDelete({
+            tableSelector: '#admin-notif-plantillas-tbody',
+            toolbarId: 'notif-plantillas-bulk-toolbar',
+            rows: notifPlantillasCache,
+            getId: tpl => Number(tpl.id),
+            isDeletable: () => true,
+            getProtectedReason: () => '',
+            getLabel: tpl => `plantilla ${tpl.evento_nombre || tpl.id}`,
+            dependencyNote: 'Se eliminará la plantilla seleccionada sin afectar eventos ni historial.',
+            endpointSingle: id => `/api/admin/notificaciones/plantillas/${id}`,
+            endpointBulk: '/api/admin/notificaciones/plantillas/eliminar-lote',
+            canDelete: allowUpdate,
+            onDeleted: loadNotificacionesPlantillas
         });
     } catch (err) {
         console.error('Error cargando plantillas:', err);
@@ -7048,6 +7244,21 @@ async function loadNotificacionesHistorial() {
                 <td style="font-size:0.82rem;color:#475569;max-width:260px;">${escapeHTML(detailTxt)}</td>
             `;
             tbody.appendChild(tr);
+        });
+        initNotifTableBulkDelete({
+            tableSelector: '#admin-notif-historial-tbody',
+            toolbarId: 'notif-historial-bulk-toolbar',
+            rows,
+            getId: r => Number(r.id),
+            isDeletable: r => Number(r.es_prueba) === 1,
+            getProtectedReason: () => 'Registro histórico operativo protegido para trazabilidad y auditoría.',
+            getLabel: r => `registro #${r.id}`,
+            dependencyNote: 'Solo se eliminarán registros de prueba (es_prueba=1). Los registros operativos reales están protegidos.',
+            endpointSingle: id => `/api/admin/notificaciones/historial/${id}`,
+            endpointBulk: '/api/admin/notificaciones/historial/eliminar-lote',
+            canDelete: canNotif('notificaciones.update'),
+            onDeleted: loadNotificacionesHistorial,
+            appendActionCell: true
         });
     } catch (err) {
         console.error('Error cargando historial:', err);
@@ -7421,6 +7632,20 @@ async function loadGatewayDispositivos() {
             tr.appendChild(actionCell);
             tbody.appendChild(tr);
         });
+        initNotifTableBulkDelete({
+            tableSelector: '#admin-notif-gw-dispositivos-tbody',
+            toolbarId: 'notif-gw-dispositivos-bulk-toolbar',
+            rows,
+            getId: d => Number(d.id),
+            isDeletable: d => d.estado !== 'ACTIVO',
+            getProtectedReason: () => 'Dispositivo ACTIVO o con historial operativo protegido.',
+            getLabel: d => `dispositivo ${d.nombre || d.id}`,
+            dependencyNote: 'Se eliminarán enrolamientos pendientes asociados. Dispositivos ACTIVOS o con historial de envíos reales están protegidos.',
+            endpointSingle: id => `/api/admin/notificaciones/gateway/dispositivos/${id}`,
+            endpointBulk: '/api/admin/notificaciones/gateway/dispositivos/eliminar-lote',
+            canDelete: canNotif('notificaciones.gateway.manage'),
+            onDeleted: loadNotificacionesGateway
+        });
     } catch (err) {
         console.error('Error cargando dispositivos Gateway:', err);
     }
@@ -7694,11 +7919,6 @@ async function crearGatewayDispositivo() {
     }
     const nombre = await pedirNombreGatewayDispositivo();
     if (!nombre) return;
-    const apiBaseUrl = pedirGwApiBaseUrl();
-    if (!apiBaseUrl || !apiBaseUrl.toLowerCase().startsWith('https://')) {
-        if (window.showModal) window.showModal('La api_base_url debe ser una URL HTTPS válida.');
-        return;
-    }
     try {
         const res = await fetch('/api/admin/notificaciones/gateway/dispositivos', {
             method: 'POST',
@@ -7707,6 +7927,11 @@ async function crearGatewayDispositivo() {
         });
         const data = await res.json();
         if (!res.ok) return handleAdminError(res, data, 'Error al crear dispositivo Gateway.');
+        const apiBaseUrl = (data.api_base_url || '').trim();
+        if (!apiBaseUrl || !apiBaseUrl.toLowerCase().startsWith('https://')) {
+            if (window.showModal) window.showModal('No se recibió una URL HTTPS válida para el ambiente actual. Verifica la configuración del servidor.');
+            return;
+        }
         const disp = data.dispositivo || {};
         mostrarGwEnrollQrModal({
             payloadObj: {
@@ -7806,11 +8031,6 @@ async function rotarSecretoGatewayDispositivo(id, nombre) {
         cancelText: 'Cancelar',
         confirmClass: 'custom-modal-btn warning'
     })) return;
-    const apiBaseUrl = pedirGwApiBaseUrl();
-    if (!apiBaseUrl || !apiBaseUrl.toLowerCase().startsWith('https://')) {
-        if (window.showModal) window.showModal('La api_base_url debe ser una URL HTTPS válida.');
-        return;
-    }
     try {
         const res = await fetch(`/api/admin/notificaciones/gateway/dispositivos/${id}/rotar-secreto`, {
             method: 'POST',
@@ -7819,6 +8039,11 @@ async function rotarSecretoGatewayDispositivo(id, nombre) {
         });
         const data = await res.json();
         if (!res.ok) return handleAdminError(res, data, 'Error al solicitar re-enrolamiento del dispositivo Gateway.');
+        const apiBaseUrl = (data.api_base_url || '').trim();
+        if (!apiBaseUrl || !apiBaseUrl.toLowerCase().startsWith('https://')) {
+            if (window.showModal) window.showModal('No se recibió una URL HTTPS válida para el ambiente actual. Verifica la configuración del servidor.');
+            return;
+        }
         mostrarGwEnrollQrModal({
             payloadObj: {
                 api_base_url: apiBaseUrl.replace(/\/+$/, ''),
@@ -7897,6 +8122,20 @@ async function loadGatewayCola() {
             `;
             tr.appendChild(actionCell);
             tbody.appendChild(tr);
+        });
+        initNotifTableBulkDelete({
+            tableSelector: '#admin-notif-gw-cola-tbody',
+            toolbarId: 'notif-gw-cola-bulk-toolbar',
+            rows,
+            getId: c => Number(c.id),
+            isDeletable: c => Number(c.es_prueba) === 1 && !['EN_PROCESO', 'ASIGNADO'].includes(c.estado),
+            getProtectedReason: () => 'Registro operativo de envío SMS real o en proceso protegido para auditoría.',
+            getLabel: c => `mensaje #${c.id}`,
+            dependencyNote: 'Solo se eliminarán mensajes de prueba (es_prueba=1) que no estén en proceso. Los envíos reales están protegidos.',
+            endpointSingle: id => `/api/admin/notificaciones/gateway/cola/${id}`,
+            endpointBulk: '/api/admin/notificaciones/gateway/cola/eliminar-lote',
+            canDelete: canNotif('notificaciones.gateway.manage'),
+            onDeleted: loadNotificacionesGateway
         });
     } catch (err) {
         console.error('Error cargando cola Gateway:', err);

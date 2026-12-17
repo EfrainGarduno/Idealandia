@@ -3981,6 +3981,183 @@ function createSmsGatewayService({
         });
     }
 
+    function normalizeGatewayIds(rawIds) {
+        if (!Array.isArray(rawIds)) return [];
+        const seen = new Set();
+        const out = [];
+        for (const item of rawIds) {
+            const n = Number(item);
+            if (Number.isInteger(n) && n > 0 && !seen.has(n)) {
+                seen.add(n);
+                out.push(n);
+            }
+        }
+        return out;
+    }
+
+    async function eliminarDispositivos(rawIds, actorUserId = null, clientIp = null) {
+        const ids = normalizeGatewayIds(rawIds);
+        if (!ids.length) {
+            const err = new Error('Debe proporcionar al menos un ID válido de dispositivo.');
+            err.statusCode = 400;
+            err.code = 'INVALID_IDS';
+            throw err;
+        }
+        const conn = await pool.getConnection();
+        const eliminados = [];
+        const bloqueados = [];
+        const no_encontrados = [];
+        try {
+            await conn.beginTransaction();
+            for (const id of ids) {
+                const [rows] = await conn.query(
+                    'SELECT id, device_uuid, nombre, estado FROM sms_gateway_dispositivos WHERE id = ? FOR UPDATE',
+                    [id]
+                );
+                if (!rows.length) {
+                    no_encontrados.push(id);
+                    continue;
+                }
+                const dev = rows[0];
+                if (dev.estado === 'ACTIVO') {
+                    bloqueados.push({
+                        id,
+                        nombre: dev.nombre,
+                        motivo: 'No se puede eliminar un dispositivo ACTIVO. Revócalo o páusalo primero.'
+                    });
+                    continue;
+                }
+                const [opsRows] = await conn.query(
+                    `SELECT COUNT(*) AS total
+                     FROM sms_gateway_cola
+                     WHERE dispositivo_asignado_id = ?
+                       AND (es_prueba = 0 OR estado IN ('ENVIADO', 'ENTREGADO', 'EN_PROCESO', 'ASIGNADO'))`,
+                    [id]
+                );
+                if (opsRows[0] && Number(opsRows[0].total) > 0) {
+                    bloqueados.push({
+                        id,
+                        nombre: dev.nombre,
+                        motivo: 'El dispositivo tiene historial operativo de envíos SMS reales o en curso; no puede eliminarse para preservar la trazabilidad.'
+                    });
+                    continue;
+                }
+                await conn.query('DELETE FROM sms_gateway_enrolamientos_pendientes WHERE dispositivo_id = ?', [id]);
+                await conn.query('UPDATE sms_gateway_cola SET dispositivo_asignado_id = NULL WHERE dispositivo_asignado_id = ?', [id]);
+                await conn.query('DELETE FROM sms_gateway_dispositivos WHERE id = ?', [id]);
+                await registrarAuditoria(conn, {
+                    dispositivoId: null,
+                    colaId: null,
+                    actorUsuarioId: actorUserId || null,
+                    actorTipo: 'ADMIN',
+                    evento: 'DISPOSITIVO_ELIMINADO',
+                    detalle: {
+                        dispositivo_id: id,
+                        device_uuid: dev.device_uuid,
+                        nombre: dev.nombre,
+                        estado_previo: dev.estado,
+                        ip: clientIp || null
+                    }
+                });
+                eliminados.push({ id, nombre: dev.nombre, device_uuid: dev.device_uuid });
+            }
+            await conn.commit();
+            return {
+                eliminados,
+                bloqueados,
+                no_encontrados,
+                resumen: {
+                    total_solicitados: ids.length,
+                    total_eliminados: eliminados.length,
+                    total_bloqueados: bloqueados.length,
+                    total_no_encontrados: no_encontrados.length
+                },
+                actor_usuario_id: actorUserId || null,
+                ejecutado_en: new Date().toISOString()
+            };
+        } catch (err) {
+            try { await conn.rollback(); } catch (_) {}
+            throw err;
+        } finally {
+            conn.release();
+        }
+    }
+
+    async function eliminarColaMensajes(rawIds, actorUserId = null, clientIp = null) {
+        const ids = normalizeGatewayIds(rawIds);
+        if (!ids.length) {
+            const err = new Error('Debe proporcionar al menos un ID válido de cola SMS.');
+            err.statusCode = 400;
+            err.code = 'INVALID_IDS';
+            throw err;
+        }
+        const conn = await pool.getConnection();
+        const eliminados = [];
+        const bloqueados = [];
+        const no_encontrados = [];
+        try {
+            await conn.beginTransaction();
+            for (const id of ids) {
+                const [rows] = await conn.query(
+                    'SELECT id, estado, es_prueba, telefono_destino FROM sms_gateway_cola WHERE id = ? FOR UPDATE',
+                    [id]
+                );
+                if (!rows.length) {
+                    no_encontrados.push(id);
+                    continue;
+                }
+                const row = rows[0];
+                if (Number(row.es_prueba) !== 1) {
+                    bloqueados.push({
+                        id,
+                        motivo: 'Registro operativo de envío SMS real protegido para trazabilidad y auditoría; solo se pueden eliminar registros de prueba.'
+                    });
+                    continue;
+                }
+                if (['EN_PROCESO', 'ASIGNADO'].includes(row.estado)) {
+                    bloqueados.push({
+                        id,
+                        motivo: 'No se puede eliminar un mensaje en proceso o asignado a un dispositivo.'
+                    });
+                    continue;
+                }
+                await conn.query('DELETE FROM sms_gateway_cola WHERE id = ?', [id]);
+                await registrarAuditoria(conn, {
+                    dispositivoId: null,
+                    colaId: null,
+                    actorUsuarioId: actorUserId || null,
+                    actorTipo: 'ADMIN',
+                    evento: 'COLA_PRUEBA_ELIMINADA',
+                    detalle: {
+                        cola_id: id,
+                        estado_previo: row.estado,
+                        ip: clientIp || null
+                    }
+                });
+                eliminados.push({ id, estado: row.estado });
+            }
+            await conn.commit();
+            return {
+                eliminados,
+                bloqueados,
+                no_encontrados,
+                resumen: {
+                    total_solicitados: ids.length,
+                    total_eliminados: eliminados.length,
+                    total_bloqueados: bloqueados.length,
+                    total_no_encontrados: no_encontrados.length
+                },
+                actor_usuario_id: actorUserId || null,
+                ejecutado_en: new Date().toISOString()
+            };
+        } catch (err) {
+            try { await conn.rollback(); } catch (_) {}
+            throw err;
+        } finally {
+            conn.release();
+        }
+    }
+
     return {
         crearDispositivo,
         enrolarDispositivo,
@@ -4007,7 +4184,48 @@ function createSmsGatewayService({
         reencolarManual,
         cancelarCola,
         consultarAuditoria,
-        getEstadoGatewayResumen
+        getEstadoGatewayResumen,
+        eliminarDispositivos,
+        eliminarColaMensajes
+    };
+}
+
+function validarHttpsUrlGateway(raw) {
+    if (!raw || typeof raw !== 'string') return null;
+    const trimmed = raw.trim().replace(/\/+$/, '');
+    if (!trimmed) return null;
+    try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol !== 'https:' || parsed.username || parsed.password || !parsed.hostname) {
+            return null;
+        }
+        return parsed.origin;
+    } catch (_) {
+        return null;
+    }
+}
+
+function resolverApiBaseUrlAmbiente({ env = process.env, requestOrigin = '' } = {}) {
+    const isProd = env && env.NODE_ENV === 'production';
+    const ambiente = isProd ? 'produccion' : 'desarrollo';
+    const candidates = isProd
+        ? [env.GATEWAY_PROD_HTTPS_URL, env.APP_URL, requestOrigin]
+        : [env && env.GATEWAY_DEV_HTTPS_URL, env && env.APP_URL, requestOrigin];
+
+    for (const candidate of candidates) {
+        const valid = validarHttpsUrlGateway(candidate);
+        if (valid) {
+            return { ok: true, ambiente, api_base_url: valid };
+        }
+    }
+
+    return {
+        ok: false,
+        ambiente,
+        code: 'GATEWAY_HTTPS_URL_MISSING',
+        error: isProd
+            ? 'No hay una URL HTTPS válida configurada para Producción (configure GATEWAY_PROD_HTTPS_URL o APP_URL con HTTPS).'
+            : 'No hay una URL HTTPS válida configurada para Desarrollo (configure GATEWAY_DEV_HTTPS_URL o APP_URL con la URL HTTPS accesible desde el teléfono).'
     };
 }
 
@@ -4047,5 +4265,7 @@ module.exports = {
     ejecutarMigracion007EnConexion,
     getMigration008Statements,
     ejecutarMigracion008EnConexion,
+    validarHttpsUrlGateway,
+    resolverApiBaseUrlAmbiente,
     createSmsGatewayService
 };

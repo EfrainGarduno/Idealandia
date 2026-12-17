@@ -256,6 +256,44 @@ function registerNotificacionesRoutes(app, {
             return handleRouteError(res, err, 'Error al consultar el historial de notificaciones.');
         }
     });
+
+    app.delete('/api/admin/notificaciones/plantillas/:id', withAdmin, requirePermission('notificaciones.update'), async (req, res) => {
+        try {
+            const resultado = await notificacionesService.eliminarPlantillas([req.params.id], req.userId);
+            return res.json({ success: true, ...resultado });
+        } catch (err) {
+            return handleRouteError(res, err, 'Error al eliminar la plantilla.');
+        }
+    });
+
+    app.post('/api/admin/notificaciones/plantillas/eliminar-lote', withAdmin, requirePermission('notificaciones.update'), async (req, res) => {
+        try {
+            const ids = req.body && Array.isArray(req.body.ids) ? req.body.ids : [];
+            const resultado = await notificacionesService.eliminarPlantillas(ids, req.userId);
+            return res.json({ success: true, ...resultado });
+        } catch (err) {
+            return handleRouteError(res, err, 'Error al eliminar plantillas seleccionadas.');
+        }
+    });
+
+    app.delete('/api/admin/notificaciones/historial/:id', withAdmin, requirePermission('notificaciones.update'), async (req, res) => {
+        try {
+            const resultado = await notificacionesService.eliminarHistorialPruebas([req.params.id], req.userId);
+            return res.json({ success: true, ...resultado });
+        } catch (err) {
+            return handleRouteError(res, err, 'Error al eliminar el registro de historial.');
+        }
+    });
+
+    app.post('/api/admin/notificaciones/historial/eliminar-lote', withAdmin, requirePermission('notificaciones.update'), async (req, res) => {
+        try {
+            const ids = req.body && Array.isArray(req.body.ids) ? req.body.ids : [];
+            const resultado = await notificacionesService.eliminarHistorialPruebas(ids, req.userId);
+            return res.json({ success: true, ...resultado });
+        } catch (err) {
+            return handleRouteError(res, err, 'Error al eliminar registros de historial seleccionados.');
+        }
+    });
 }
 
 module.exports = {

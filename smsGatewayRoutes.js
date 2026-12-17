@@ -411,6 +411,19 @@ function registerSmsGatewayRoutes(app, {
     // 2. Rutas Administrativas RBAC (/api/admin/notificaciones/gateway/*)
     // =========================================================================
 
+    function getRequestOrigin(req) {
+        const protoHeader = (req.get('x-forwarded-proto') || req.protocol || '').split(',')[0].trim().toLowerCase();
+        const hostHeader = (req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
+        if (!protoHeader || !hostHeader) return '';
+        return `${protoHeader}://${hostHeader}`;
+    }
+
+    app.get('/api/admin/notificaciones/gateway/config', setNoStore, withAdmin, requirePermission('notificaciones.gateway.read'), (req, res) => {
+        const { resolverApiBaseUrlAmbiente } = require('./smsGatewayService');
+        const urlRes = resolverApiBaseUrlAmbiente({ env: process.env, requestOrigin: getRequestOrigin(req) });
+        return res.json({ success: true, ...urlRes });
+    });
+
     app.get('/api/admin/notificaciones/gateway/dispositivos', setNoStore, withAdmin, requirePermission('notificaciones.gateway.read'), async (req, res) => {
         try {
             const dispositivos = await smsGatewayService.listarDispositivos();
@@ -422,8 +435,13 @@ function registerSmsGatewayRoutes(app, {
 
     app.post('/api/admin/notificaciones/gateway/dispositivos', setNoStore, withAdmin, requirePermission('notificaciones.gateway.manage'), async (req, res) => {
         try {
+            const { resolverApiBaseUrlAmbiente } = require('./smsGatewayService');
+            const urlRes = resolverApiBaseUrlAmbiente({ env: process.env, requestOrigin: getRequestOrigin(req) });
+            if (!urlRes.ok) {
+                return res.status(400).json({ error: urlRes.error, code: urlRes.code, ambiente: urlRes.ambiente });
+            }
             const dispositivo = await smsGatewayService.crearDispositivo(req.body || {}, req.userId, getClientIp(req));
-            return res.status(201).json({ success: true, dispositivo });
+            return res.status(201).json({ success: true, dispositivo, api_base_url: urlRes.api_base_url, ambiente: urlRes.ambiente });
         } catch (err) {
             return handleGatewayError(res, err, 'Error al crear dispositivo Gateway.');
         }
@@ -453,6 +471,11 @@ function registerSmsGatewayRoutes(app, {
 
     app.post('/api/admin/notificaciones/gateway/dispositivos/:id/rotar-secreto', setNoStore, withAdmin, requirePermission('notificaciones.gateway.manage'), async (req, res) => {
         try {
+            const { resolverApiBaseUrlAmbiente } = require('./smsGatewayService');
+            const urlRes = resolverApiBaseUrlAmbiente({ env: process.env, requestOrigin: getRequestOrigin(req) });
+            if (!urlRes.ok) {
+                return res.status(400).json({ error: urlRes.error, code: urlRes.code, ambiente: urlRes.ambiente });
+            }
             // MEDIO-1: La consola administrativa nunca recibe `device_secret` crudo.
             // Invalida el secreto vigente y emite un enrollment_token de un solo uso para re-vincular el teléfono nativamente.
             const rotacion = await smsGatewayService.solicitarReenrolamientoAdmin(
@@ -460,7 +483,7 @@ function registerSmsGatewayRoutes(app, {
                 req.userId,
                 getClientIp(req)
             );
-            return res.json({ success: true, ...rotacion });
+            return res.json({ success: true, ...rotacion, api_base_url: urlRes.api_base_url, ambiente: urlRes.ambiente });
         } catch (err) {
             return handleGatewayError(res, err, 'Error al iniciar rotación administrativa del dispositivo Gateway.');
         }
@@ -473,6 +496,44 @@ function registerSmsGatewayRoutes(app, {
             return res.json({ success: true, dispositivo });
         } catch (err) {
             return handleGatewayError(res, err, 'Error al revocar dispositivo Gateway.');
+        }
+    });
+
+    app.delete('/api/admin/notificaciones/gateway/dispositivos/:id', setNoStore, withAdmin, requirePermission('notificaciones.gateway.manage'), async (req, res) => {
+        try {
+            const resultado = await smsGatewayService.eliminarDispositivos([req.params.id], req.userId, getClientIp(req));
+            return res.json({ success: true, ...resultado });
+        } catch (err) {
+            return handleGatewayError(res, err, 'Error al eliminar dispositivo Gateway.');
+        }
+    });
+
+    app.post('/api/admin/notificaciones/gateway/dispositivos/eliminar-lote', setNoStore, withAdmin, requirePermission('notificaciones.gateway.manage'), async (req, res) => {
+        try {
+            const ids = req.body && Array.isArray(req.body.ids) ? req.body.ids : [];
+            const resultado = await smsGatewayService.eliminarDispositivos(ids, req.userId, getClientIp(req));
+            return res.json({ success: true, ...resultado });
+        } catch (err) {
+            return handleGatewayError(res, err, 'Error al eliminar dispositivos Gateway seleccionados.');
+        }
+    });
+
+    app.delete('/api/admin/notificaciones/gateway/cola/:id', setNoStore, withAdmin, requirePermission('notificaciones.gateway.manage'), async (req, res) => {
+        try {
+            const resultado = await smsGatewayService.eliminarColaMensajes([req.params.id], req.userId, getClientIp(req));
+            return res.json({ success: true, ...resultado });
+        } catch (err) {
+            return handleGatewayError(res, err, 'Error al eliminar mensaje de cola SMS.');
+        }
+    });
+
+    app.post('/api/admin/notificaciones/gateway/cola/eliminar-lote', setNoStore, withAdmin, requirePermission('notificaciones.gateway.manage'), async (req, res) => {
+        try {
+            const ids = req.body && Array.isArray(req.body.ids) ? req.body.ids : [];
+            const resultado = await smsGatewayService.eliminarColaMensajes(ids, req.userId, getClientIp(req));
+            return res.json({ success: true, ...resultado });
+        } catch (err) {
+            return handleGatewayError(res, err, 'Error al eliminar mensajes de cola SMS seleccionados.');
         }
     });
 
