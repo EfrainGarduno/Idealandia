@@ -7032,8 +7032,11 @@ function initNotifTableBulkDelete({
         const cb = document.createElement('input');
         cb.type = 'checkbox';
         cb.className = 'notif-row-checkbox';
+        cb.dataset.recordId = String(id);
+        tr.dataset.recordId = String(id);
         cb.disabled = !deletable || !canDelete;
         if (!deletable) cb.title = getProtectedReason(row);
+        cb.addEventListener('click', (e) => e.stopPropagation());
         cb.addEventListener('change', () => {
             if (cb.checked) selectedIds.add(id);
             else selectedIds.delete(id);
@@ -7073,16 +7076,21 @@ function initNotifTableBulkDelete({
         checkables.forEach((cb) => {
             cb.checked = checked;
             if (checked) {
-                const tr = cb.closest('tr');
-                const idx = trList.indexOf(tr);
-                if (idx !== -1 && rows[idx]) selectedIds.add(getId(rows[idx]));
+                const recId = Number(cb.dataset.recordId);
+                if (Number.isInteger(recId) && recId > 0) selectedIds.add(recId);
             }
         });
         syncBulkUi();
     }
 
-    if (selectAllHeader) selectAllHeader.onchange = () => toggleAll(selectAllHeader.checked);
-    if (selectAllToolbar) selectAllToolbar.onchange = () => toggleAll(selectAllToolbar.checked);
+    if (selectAllHeader) {
+        selectAllHeader.onclick = (e) => { e.stopPropagation(); };
+        selectAllHeader.onchange = () => toggleAll(selectAllHeader.checked);
+    }
+    if (selectAllToolbar) {
+        selectAllToolbar.onclick = (e) => { e.stopPropagation(); };
+        selectAllToolbar.onchange = () => toggleAll(selectAllToolbar.checked);
+    }
     if (bulkBtn) bulkBtn.onclick = () => ejecutarEliminacion(Array.from(selectedIds), true);
     syncBulkUi();
 }
@@ -8225,7 +8233,35 @@ async function loadGatewayAuditoria() {
     }
 }
 
+function switchGatewaySubTab(tabName) {
+    const valid = ['dispositivos', 'cola', 'auditoria'];
+    const target = valid.includes(tabName) ? tabName : 'dispositivos';
+    valid.forEach((name) => {
+        const panel = document.getElementById(`admin-notif-gw-panel-${name}`);
+        if (panel) panel.style.display = name === target ? 'block' : 'none';
+    });
+    document.querySelectorAll('.admin-notif-gw-subtab-btn').forEach((btn) => {
+        const isActive = btn.getAttribute('data-gw-subtab') === target;
+        btn.classList.toggle('active', isActive);
+        btn.style.background = isActive ? '#2563eb' : '#f8fafc';
+        btn.style.color = isActive ? '#ffffff' : '#334155';
+        btn.style.borderColor = isActive ? '#2563eb' : '#cbd5e1';
+    });
+}
+
+function bindGatewaySubTabButtons() {
+    document.querySelectorAll('.admin-notif-gw-subtab-btn').forEach((btn) => {
+        if (btn.dataset.gwBound === '1') return;
+        btn.dataset.gwBound = '1';
+        btn.addEventListener('click', () => {
+            const tab = btn.getAttribute('data-gw-subtab');
+            switchGatewaySubTab(tab);
+        });
+    });
+}
+
 async function loadNotificacionesGateway() {
+    bindGatewaySubTabButtons();
     await Promise.all([
         loadGatewayDispositivos(),
         loadGatewayCola(),
@@ -8233,6 +8269,7 @@ async function loadNotificacionesGateway() {
     ]);
 }
 
+window.switchGatewaySubTab = switchGatewaySubTab;
 window.loadNotificacionesGateway = loadNotificacionesGateway;
 window.loadGatewayDispositivos = loadGatewayDispositivos;
 window.loadGatewayCola = loadGatewayCola;

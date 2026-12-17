@@ -2487,7 +2487,21 @@
                         </div>
                     </div>
 
-                    <!-- Dispositivos -->
+                    <!-- Sub-navegación independiente de Gateway SMS -->
+                    <div id="admin-notif-gw-subtabs" style="display: flex; gap: 8px; margin-bottom: 16px; border-bottom: 1px solid #e2e8f0; padding-bottom: 10px; flex-wrap: wrap;">
+                        <button type="button" class="admin-notif-gw-subtab-btn active" data-gw-subtab="dispositivos" style="padding: 7px 14px; border-radius: 6px; border: 1px solid #2563eb; background: #2563eb; color: #ffffff; font-weight: 600; cursor: pointer;">
+                            <i class="fas fa-tablet-screen-button"></i> Dispositivos Gateway
+                        </button>
+                        <button type="button" class="admin-notif-gw-subtab-btn" data-gw-subtab="cola" style="padding: 7px 14px; border-radius: 6px; border: 1px solid #cbd5e1; background: #f8fafc; color: #334155; font-weight: 600; cursor: pointer;">
+                            <i class="fas fa-list-check"></i> Cola de Mensajes SMS
+                        </button>
+                        <button type="button" class="admin-notif-gw-subtab-btn" data-gw-subtab="auditoria" style="padding: 7px 14px; border-radius: 6px; border: 1px solid #cbd5e1; background: #f8fafc; color: #334155; font-weight: 600; cursor: pointer;">
+                            <i class="fas fa-shield-halved"></i> Auditoría del Gateway SMS
+                        </button>
+                    </div>
+
+                    <!-- Subpantalla A: Dispositivos -->
+                    <div id="admin-notif-gw-panel-dispositivos" class="admin-notif-gw-panel" style="display: block;">
                     <h4 style="margin: 12px 0 8px 0; color: #1e293b;"><i class="fas fa-tablet-screen-button"></i> Dispositivos Gateway</h4>
                     <div id="admin-notif-gw-enroll-payload-wrap" style="display: none; margin-bottom: 14px;">
                         <label for="admin-notif-gw-enroll-payload" style="display: block; font-weight: 600; color: #1e293b; margin-bottom: 6px;">Payload QR de enrolamiento (el enrollment_token se muestra una sola vez)</label>
@@ -2508,7 +2522,10 @@
                         </table>
                     </div>
 
-                    <!-- Cola SMS -->
+                    </div> <!-- /#admin-notif-gw-panel-dispositivos -->
+
+                    <!-- Subpantalla B: Cola SMS -->
+                    <div id="admin-notif-gw-panel-cola" class="admin-notif-gw-panel" style="display: none;">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin: 16px 0 8px 0; flex-wrap: wrap; gap: 10px;">
                         <h4 style="margin: 0; color: #1e293b;"><i class="fas fa-list-check"></i> Cola de Mensajes SMS</h4>
                         <div style="display: flex; gap: 8px; align-items: center;">
@@ -2546,7 +2563,10 @@
                         </table>
                     </div>
 
-                    <!-- Auditoría Gateway -->
+                    </div> <!-- /#admin-notif-gw-panel-cola -->
+
+                    <!-- Subpantalla C: Auditoría Gateway -->
+                    <div id="admin-notif-gw-panel-auditoria" class="admin-notif-gw-panel" style="display: none;">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin: 16px 0 8px 0; flex-wrap: wrap; gap: 10px;">
                         <h4 style="margin: 0; color: #1e293b;"><i class="fas fa-shield-halved"></i> Auditoría del Gateway SMS</h4>
                         <button type="button" id="admin-notif-btn-refresh-gw-auditoria" class="btn" style="background: #f1f5f9; border: 1px solid #cbd5e1; color: #475569; padding: 6px 12px; border-radius: 6px; font-weight: 600; cursor: pointer;">
@@ -2568,6 +2588,7 @@
                             <tbody id="admin-notif-gw-auditoria-tbody"></tbody>
                         </table>
                     </div>
+                    </div> <!-- /#admin-notif-gw-panel-auditoria -->
                 </div>
             </div> <!-- /#admin-block-notificaciones -->
         </section>
