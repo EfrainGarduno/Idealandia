@@ -113,6 +113,9 @@ async function runTests() {
                 if (params[0] === 3) return [[{ id: 3, device_uuid: 'u3', nombre: 'Pendiente', estado: 'PENDIENTE_ENROLAMIENTO' }]];
                 return [[]];
             }
+            if (sql.includes('INFORMATION_SCHEMA.TABLES')) {
+                return [[{ total: 0 }]];
+            }
             if (sql.includes('FROM sms_gateway_cola') && sql.includes('COUNT(*)')) {
                 return [[{ total: params[0] === 2 ? 3 : 0 }]];
             }

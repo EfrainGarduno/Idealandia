@@ -548,9 +548,11 @@ function registerSmsGatewayRoutes(app, {
 
     app.get('/api/admin/notificaciones/gateway/cola', setNoStore, withAdmin, requirePermission('notificaciones.gateway.read'), async (req, res) => {
         try {
+            const incluirPruebas = req.query.incluir_pruebas !== '0' && req.query.incluir_pruebas !== 'false';
             const cola = await smsGatewayService.listarCola({
                 estado: req.query.estado || null,
                 dispositivoId: req.query.dispositivo_id || null,
+                incluirPruebas,
                 limit: req.query.limit || 50,
                 offset: req.query.offset || 0
             });

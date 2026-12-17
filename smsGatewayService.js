@@ -4042,7 +4042,15 @@ function createSmsGatewayService({
                     });
                     continue;
                 }
-                await conn.query('DELETE FROM sms_gateway_enrolamientos_pendientes WHERE dispositivo_id = ?', [id]);
+                const [enrolTableRows] = await conn.query(
+                    `SELECT COUNT(*) AS total
+                     FROM INFORMATION_SCHEMA.TABLES
+                     WHERE TABLE_SCHEMA = DATABASE()
+                       AND TABLE_NAME = 'sms_gateway_enrolamientos_pendientes'`
+                );
+                if (enrolTableRows[0] && Number(enrolTableRows[0].total) > 0) {
+                    await conn.query('DELETE FROM sms_gateway_enrolamientos_pendientes WHERE dispositivo_id = ?', [id]);
+                }
                 await conn.query('UPDATE sms_gateway_cola SET dispositivo_asignado_id = NULL WHERE dispositivo_asignado_id = ?', [id]);
                 await conn.query('DELETE FROM sms_gateway_dispositivos WHERE id = ?', [id]);
                 await registrarAuditoria(conn, {
