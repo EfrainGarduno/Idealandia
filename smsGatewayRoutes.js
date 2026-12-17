@@ -504,6 +504,11 @@ function registerSmsGatewayRoutes(app, {
             const resultado = await smsGatewayService.eliminarDispositivos([req.params.id], req.userId, getClientIp(req));
             return res.json({ success: true, ...resultado });
         } catch (err) {
+            console.error('[SmsGateway] Error eliminando dispositivo:', err);
+            if (!err.statusCode && (err.sqlMessage || err.message)) {
+                err.statusCode = 500;
+                return res.status(500).json({ error: `Error al eliminar dispositivo Gateway: ${err.sqlMessage || err.message}`, code: err.code || 'DELETE_ERROR' });
+            }
             return handleGatewayError(res, err, 'Error al eliminar dispositivo Gateway.');
         }
     });
@@ -514,6 +519,10 @@ function registerSmsGatewayRoutes(app, {
             const resultado = await smsGatewayService.eliminarDispositivos(ids, req.userId, getClientIp(req));
             return res.json({ success: true, ...resultado });
         } catch (err) {
+            console.error('[SmsGateway] Error eliminando dispositivos en lote:', err);
+            if (!err.statusCode && (err.sqlMessage || err.message)) {
+                return res.status(500).json({ error: `Error al eliminar dispositivos Gateway seleccionados: ${err.sqlMessage || err.message}`, code: err.code || 'DELETE_BATCH_ERROR' });
+            }
             return handleGatewayError(res, err, 'Error al eliminar dispositivos Gateway seleccionados.');
         }
     });
