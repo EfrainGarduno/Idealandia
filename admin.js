@@ -7539,28 +7539,152 @@ async function configurarPermisoEnvioGateway(id, conceder, nombre) {
     }
 }
 
-function mostrarGwEnrollPayload(payloadJson) {
-    const wrap = document.getElementById('admin-notif-gw-enroll-payload-wrap');
-    const ta = document.getElementById('admin-notif-gw-enroll-payload');
-    if (wrap && ta) {
-        ta.value = payloadJson;
-        wrap.style.display = 'block';
-        ta.focus();
-        if (typeof ta.select === 'function') ta.select();
+let gwEnrollPollingTimer = null;
+let gwEnrollCountdownTimer = null;
+
+function detenerGwEnrollTimers() {
+    if (gwEnrollPollingTimer) {
+        clearInterval(gwEnrollPollingTimer);
+        gwEnrollPollingTimer = null;
     }
-    if (window.showModal) window.showModal('Payload QR de enrolamiento generado. Copia el JSON, genera el QR y escanealo con la APK del teléfono. El token se muestra una sola vez.');
+    if (gwEnrollCountdownTimer) {
+        clearInterval(gwEnrollCountdownTimer);
+        gwEnrollCountdownTimer = null;
+    }
+}
+
+function limpiarGwEnrollModal() {
+    detenerGwEnrollTimers();
+    const existing = document.getElementById('gw-enroll-qr-modal-overlay');
+    if (existing) {
+        const qrContainer = existing.querySelector('#gw-enroll-qr-code');
+        if (qrContainer) qrContainer.innerHTML = '';
+        existing.remove();
+    }
+}
+
+function formatearTiempoRestanteGw(ms) {
+    if (ms <= 0) return '00:00';
+    const totalSec = Math.floor(ms / 1000);
+    const min = String(Math.floor(totalSec / 60)).padStart(2, '0');
+    const sec = String(totalSec % 60).padStart(2, '0');
+    return `${min}:${sec}`;
+}
+
+function mostrarGwEnrollQrModal({ payloadObj, deviceId, deviceName, expiresAt }) {
+    limpiarGwEnrollModal();
+
+    let payloadJson = JSON.stringify(payloadObj);
+    const overlay = document.createElement('div');
+    overlay.id = 'gw-enroll-qr-modal-overlay';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.72);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px;';
+
+    const card = document.createElement('div');
+    card.style.cssText = 'background:#ffffff;border-radius:14px;max-width:440px;width:100%;padding:24px;box-shadow:0 20px 50px rgba(0,0,0,0.28);text-align:center;color:#1e293b;font-family:inherit;';
+
+    const safeName = String(deviceName || 'Gateway').replace(/[<>&"]/g, '');
+    const safeUuid = String(payloadObj?.device_uuid || '').replace(/[<>&"]/g, '');
+
+    card.innerHTML = `
+        <h3 style="margin:0 0 6px 0;font-size:1.2rem;color:#0f172a;">Enrolar dispositivo Gateway SMS</h3>
+        <p style="margin:0 0 14px 0;font-size:0.9rem;color:#475569;"><strong>${safeName}</strong>${deviceId ? ` (#${deviceId})` : ''}<br><span style="font-size:0.78rem;color:#64748b;word-break:break-all;">${safeUuid}</span></p>
+        <div id="gw-enroll-qr-code" style="display:flex;justify-content:center;align-items:center;min-height:220px;margin:0 auto 14px auto;padding:12px;background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;"></div>
+        <p id="gw-enroll-qr-instruction" style="margin:0 0 8px 0;font-weight:600;color:#1e293b;font-size:0.95rem;">Escanea este código con la APK de Idealandia</p>
+        <p id="gw-enroll-qr-timer" style="margin:0 0 14px 0;font-size:0.88rem;color:#0369a1;font-weight:600;">Vigencia restante: --:--</p>
+        <div id="gw-enroll-qr-status" style="margin:0 0 16px 0;font-size:0.85rem;color:#64748b;">Esperando escaneo desde la APK...</div>
+        <button type="button" id="gw-enroll-qr-close-btn" class="custom-modal-btn secondary" style="min-width:120px;">Cerrar</button>
+    `;
+
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+
+    const qrContainer = card.querySelector('#gw-enroll-qr-code');
+    const timerEl = card.querySelector('#gw-enroll-qr-timer');
+    const statusEl = card.querySelector('#gw-enroll-qr-status');
+    const closeBtn = card.querySelector('#gw-enroll-qr-close-btn');
+
+    const cerrar = () => {
+        payloadJson = '';
+        limpiarGwEnrollModal();
+    };
+    closeBtn.addEventListener('click', cerrar);
+    overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) cerrar();
+    });
+
+    try {
+        if (typeof window.qrcode !== 'function') {
+            throw new Error('Biblioteca QR local no disponible.');
+        }
+        const qr = window.qrcode(0, 'M');
+        qr.addData(payloadJson);
+        qr.make();
+        qrContainer.innerHTML = qr.createSvgTag({ cellSize: 5, margin: 4, scalable: true });
+        const svg = qrContainer.querySelector('svg');
+        if (svg) {
+            svg.style.width = '220px';
+            svg.style.height = '220px';
+            svg.style.display = 'block';
+        }
+    } catch (err) {
+        qrContainer.innerHTML = '<div style="color:#b91c1c;font-size:0.9rem;padding:12px;">No se pudo generar el código QR localmente. Puedes intentarlo de nuevo generando un nuevo token desde Administración.</div>';
+        detenerGwEnrollTimers();
+        return;
+    }
+
+    const expMs = expiresAt ? new Date(expiresAt).getTime() : (Date.now() + 15 * 60 * 1000);
+    const updateCountdown = () => {
+        const remaining = expMs - Date.now();
+        if (remaining <= 0) {
+            detenerGwEnrollTimers();
+            payloadJson = '';
+            qrContainer.innerHTML = '<div style="color:#b91c1c;font-weight:600;padding:16px;">Código QR expirado</div>';
+            timerEl.textContent = 'El QR ya no es válido (token expirado).';
+            timerEl.style.color = '#b91c1c';
+            statusEl.textContent = 'Genera un nuevo token mediante «Nuevo dispositivo» o «Re-enrolar».';
+            return false;
+        }
+        timerEl.textContent = `Vigencia restante: ${formatearTiempoRestanteGw(remaining)}`;
+        return true;
+    };
+
+    if (updateCountdown()) {
+        gwEnrollCountdownTimer = setInterval(updateCountdown, 1000);
+
+        gwEnrollPollingTimer = setInterval(async () => {
+            if (!document.getElementById('gw-enroll-qr-modal-overlay')) {
+                detenerGwEnrollTimers();
+                return;
+            }
+            try {
+                const res = await fetch('/api/admin/notificaciones/gateway/dispositivos', { cache: 'no-store' });
+                if (!res.ok) return;
+                const data = await res.json();
+                const lista = Array.isArray(data.dispositivos) ? data.dispositivos : [];
+                const match = lista.find((d) => (deviceId && Number(d.id) === Number(deviceId)) || (safeUuid && d.device_uuid === safeUuid));
+                if (match && String(match.estado || '').toUpperCase() === 'ACTIVO') {
+                    payloadJson = '';
+                    detenerGwEnrollTimers();
+                    qrContainer.innerHTML = '<div style="color:#15803d;font-size:2.4rem;">✓</div>';
+                    timerEl.textContent = 'Dispositivo enrolado y activo';
+                    timerEl.style.color = '#15803d';
+                    statusEl.textContent = 'El dispositivo completó el enrolamiento correctamente.';
+                    statusEl.style.color = '#15803d';
+                    await loadNotificacionesGateway();
+                }
+            } catch (_) {
+                // Ignorar errores transitorios de red durante el polling
+            }
+        }, 3000);
+    }
 }
 
 function pedirGwApiBaseUrl() {
-    const origin = (window.location && window.location.origin && window.location.origin !== 'null') ? window.location.origin : '';
-    if (window.showModal) window.showModal(`La api_base_url para el payload QR es: ${origin}. Copia este valor al generar el código QR con el dispositivo.`);
-    return origin;
+    return (window.location && window.location.origin && window.location.origin !== 'null') ? window.location.origin : '';
 }
 
 function pedirNombreGatewayDispositivo() {
-    const nombre = 'Gateway';
-    if (window.showModal) window.showModal(`El nombre del nuevo dispositivo Gateway es: ${nombre}.`);
-    return nombre;
+    return 'Gateway';
 }
 
 async function crearGatewayDispositivo() {
@@ -7584,11 +7708,16 @@ async function crearGatewayDispositivo() {
         const data = await res.json();
         if (!res.ok) return handleAdminError(res, data, 'Error al crear dispositivo Gateway.');
         const disp = data.dispositivo || {};
-        mostrarGwEnrollPayload(JSON.stringify({
-            api_base_url: apiBaseUrl.replace(/\/+$/, ''),
-            device_uuid: disp.device_uuid,
-            enrollment_token: disp.enrollment_token
-        }));
+        mostrarGwEnrollQrModal({
+            payloadObj: {
+                api_base_url: apiBaseUrl.replace(/\/+$/, ''),
+                device_uuid: disp.device_uuid,
+                enrollment_token: disp.enrollment_token
+            },
+            deviceId: disp.id,
+            deviceName: disp.nombre || nombre.trim(),
+            expiresAt: disp.enrollment_token_expires_at || data.enrollment_token_expires_at
+        });
         await loadNotificacionesGateway();
     } catch (err) {
         if (window.showModal) window.showModal('Error de red al crear dispositivo Gateway.');
@@ -7690,11 +7819,16 @@ async function rotarSecretoGatewayDispositivo(id, nombre) {
         });
         const data = await res.json();
         if (!res.ok) return handleAdminError(res, data, 'Error al solicitar re-enrolamiento del dispositivo Gateway.');
-        mostrarGwEnrollPayload(JSON.stringify({
-            api_base_url: apiBaseUrl.replace(/\/+$/, ''),
-            device_uuid: data.device_uuid,
-            enrollment_token: data.enrollment_token
-        }));
+        mostrarGwEnrollQrModal({
+            payloadObj: {
+                api_base_url: apiBaseUrl.replace(/\/+$/, ''),
+                device_uuid: data.device_uuid,
+                enrollment_token: data.enrollment_token
+            },
+            deviceId: id,
+            deviceName: nombre,
+            expiresAt: data.enrollment_token_expires_at
+        });
         await loadNotificacionesGateway();
     } catch (err) {
         if (window.showModal) window.showModal('Error de red al solicitar re-enrolamiento del dispositivo Gateway.');

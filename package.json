@@ -38,7 +38,8 @@
     "jsonwebtoken": "^9.0.3",
     "libphonenumber-js": "^1.13.16",
     "mysql2": "^3.24.5",
-    "nodemailer": "^10.1.2"
+    "nodemailer": "^10.1.2",
+    "qrcode-generator": "^2.0.4"
   },
   "devDependencies": {
     "@capacitor/android": "8.6.3",
