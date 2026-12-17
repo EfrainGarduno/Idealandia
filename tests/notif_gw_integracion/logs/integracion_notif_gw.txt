@@ -1,0 +1,45 @@
+Prueba controlada Notificaciones <-> Gateway SMS
+MySQL desechable 8.0.41 puerto=33415
+esquema 000-008 aplicado (259 sentencias, sin 009: Asociados fuera de alcance)
+server.js escuchando (SMS_ENABLED=true, SMS_PROVIDER=android_gateway)
+PASS login admin -> 200 (fue 200)
+PASS estado-proveedores sms enabled+configured (providerKey=android_gateway)
+PASS evento usuario_registrado en catalogo admin (id=1, activo=1)
+PASS canal sms inicia inactivo por semilla (canales.sms=0)
+PASS PATCH canal sms activo=true -> 200 (fue 200)
+PASS PUT plantilla SMS activa -> 200 (fue 200)
+PASS POST destinatario SMS -> 201 (fue 201: {"success":true,"destinatario":{"id":1,"canal":"sms","nombre_etiqueta":"Admin sintetico","destino":"+525512345678","recibe_todos_eventos":1,"activo":1,"notas":")
+PASS matriz tras configurar: sms=1 y destinatarios_activos.sms>=1 (sms=1, dest=1)
+PASS plantilla SMS activa en BD (activo=1)
+PASS admin crea dispositivo -> 201 (fue 201)
+PASS enroll dispositivo -> 200 (fue 200: {"success":true,"device_uuid":"133b164f-250a-4ce2-a9df-822a85b1abb4","device_secret":"gw1_KohAt88lcqKLM__xeOezdYEnEfmnQ-F4Q6GI18bt7ok","secret_prefix":"gw1_KohA)
+PASS enroll devuelve device_uuid + device_secret (una vez)
+PASS validar-sim admin -> 200 (fue 200: {"success":true,"dispositivo":{"id":1,"device_uuid":"133b164f-250a-4ce2-a9df-822a85b1abb4","nombre":"Sintetico Integracion NotifGW","estado":"ACTIVO","secret_pr)
+PASS permiso-envio admin -> 200 (fue 200)
+PASS heartbeat dispositivo sintetico -> 200 (fue 200)
+usuario positivo registrado id=2 (el evento se emite tras commit, asincrono)
+PASS historial creado PENDIENTE proveedor=sms_android_gateway
+PASS encolado Gateway: estado=PENDIENTE destino=+525512345678
+PASS historial.provider_message_id == cola.mensaje_uuid
+PASS cuerpo SMS renderizado con el usuario (contiene intgw_usuario_pos)
+PASS historial.mensaje_resumen renderizado
+conteos tras positivo: historial 0->1, cola 0->1 (uuid=738c7189-70d4-4426-89a5-e7f45c8858a6)
+PASS pull del dispositivo reclama el mensaje (fue 200, lease=si)
+PASS ack -> EN_PROCESO (fue 200: {"ok":true,"mensaje_uuid":"738c7189-70d4-4426-89a5-e7f45c8858a6","estado":"EN_PROCESO","dispatch_ttl_ms":60000,"dispatch_authorized_until":")
+PASS authorize-dispatch -> 200 (fue 200)
+PASS commit-dispatch -> 200 (fue 200)
+PASS resultado ENVIADO (transporte simulado) -> 200 (fue 200: {"ok":true,"mensaje_uuid":"738c7189-70d4-4426-89a5-e7f45c8858a6","estado":"ENVIADO","dispatch_authorization":"COMPLETED"})
+PASS callback ENTREGADO -> 200 (fue 200: {"ok":true,"mensaje_uuid":"738c7189-70d4-4426-89a5-e7f45c8858a6","estado":"ENTREGADO","dispatch_authorization":"COMPLETED"})
+PASS cola final ENTREGADO con entregado_at (sub_id=42)
+PASS historial final ENTREGADO con entregado_at (detalle: Entrega técnica confirmada en dispositivo destinatario (callback DELIVERED RESULT_OK).)
+PASS auditoria Gateway contiene COLA_ENVIADO y COLA_ENTREGADO (COLA_ENCOLADO,COLA_ACK_EN_PROCESO,DESPACHO_AUTORIZACION_EMITIDA,DESPACHO_COMPROMETIDO,DESPACHO_AUTORIZACION_RESUELTA,COLA_ENVIADO,COLA_ENTREGADO)
+PASS canal inactivo: sin historial nuevo y sin encolado
+PASS canal sms reactivado -> 200 (fue 200)
+PASS plantilla ausente -> historial OMITIDO/TEMPLATE_INACTIVE_OR_MISSING destino=SIN_PLANTILLA
+PASS plantilla ausente: sin encolado en Gateway
+PASS plantilla restaurada via admin -> 200 (fue 200)
+server.js reiniciado con SMS_ENABLED=false sobre la misma BD desechable
+PASS SMS_ENABLED=false: estado enabled=false configured=false
+PASS SMS_ENABLED=false -> historial OMITIDO/PROVIDER_DISABLED proveedor=sms_android_gateway
+PASS SMS_ENABLED=false: sin encolado en Gateway
+RESULTADO: PASS

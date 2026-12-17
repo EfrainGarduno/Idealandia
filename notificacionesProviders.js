@@ -45,6 +45,7 @@ function sanitizeProviderDetail(detail, env = process.env) {
     out = out
         .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, 'Bearer [REDACTED]')
         .replace(/Basic\s+[A-Za-z0-9+/=]+/gi, 'Basic [REDACTED]')
+        .replace(/gw[1e]_[A-Za-z0-9_-]{8,}/g, '[REDACTED]')
         .replace(/(access_token|token|password|secret|api_key)=([^&\s]+)/gi, '$1=[REDACTED]');
 
     return out.length > 1500 ? out.slice(0, 1500) + '...' : out;
@@ -428,13 +429,18 @@ function createSmsProvider({ env = process.env } = {}) {
 
         try {
             const res = await adapter({ to, body: String(body || ''), metadata, env });
+            const isPending = Boolean(res && res.pending);
             return {
-                ok: Boolean(res && res.ok),
+                ok: isPending ? false : Boolean(res && res.ok),
+                pending: isPending,
                 omitted: Boolean(res && res.omitted),
+                deduplicated: Boolean(res && res.deduplicated),
                 provider: status.provider,
                 messageId: res && res.messageId ? String(res.messageId) : null,
-                errorCode: res && res.ok ? null : (res && res.errorCode ? String(res.errorCode) : 'SMS_SEND_ERROR'),
-                detail: sanitizeProviderDetail((res && res.detail) || (res && res.ok ? 'SMS enviado.' : 'Error enviando SMS.'), env),
+                queueId: res && res.queueId ? res.queueId : null,
+                onHistorialRecorded: res && typeof res.onHistorialRecorded === 'function' ? res.onHistorialRecorded : null,
+                errorCode: (isPending || (res && res.ok)) ? null : (res && res.errorCode ? String(res.errorCode) : 'SMS_SEND_ERROR'),
+                detail: sanitizeProviderDetail((res && res.detail) || (isPending ? 'Solicitud encolada en Gateway SMS (PENDIENTE).' : (res && res.ok ? 'SMS enviado.' : 'Error enviando SMS.')), env),
                 duracionMs: Date.now() - start
             };
         } catch (err) {
@@ -457,6 +463,42 @@ function createSmsProvider({ env = process.env } = {}) {
     };
 }
 
+/**
+ * Adaptador `android_gateway` para encolar solicitudes SMS hacia OCI sin marcarlas como ENVIADO.
+ */
+function createAndroidGatewaySmsAdapter(smsGatewayService) {
+    if (!smsGatewayService || typeof smsGatewayService.encolarMensajeSms !== 'function') {
+        throw new Error('Se requiere una instancia válida de smsGatewayService para createAndroidGatewaySmsAdapter.');
+    }
+
+    return async function androidGatewayAdapter({ to, body, metadata = {} }) {
+        const enqueued = await smsGatewayService.encolarMensajeSms({
+            destino: to,
+            cuerpo: body,
+            historialId: metadata.historialId || null,
+            idempotencyKey: metadata.idempotencyKey || null,
+            esPrueba: Boolean(metadata.esPrueba),
+            prioridad: metadata.esPrueba ? 2 : 5,
+            conn: metadata.conn || null
+        });
+
+        return {
+            ok: false,
+            pending: true,
+            omitted: false,
+            deduplicated: Boolean(enqueued.deduplicated),
+            queueId: enqueued.id,
+            messageId: enqueued.mensaje_uuid,
+            onHistorialRecorded: typeof smsGatewayService.vincularHistorialACola === 'function'
+                ? (historialId) => smsGatewayService.vincularHistorialACola(enqueued.id, historialId)
+                : null,
+            detail: enqueued.deduplicated
+                ? 'Solicitud SMS ya existente en cola del Gateway (idempotencia).'
+                : 'Solicitud encolada en Gateway SMS Android (PENDIENTE).'
+        };
+    };
+}
+
 module.exports = {
     DEFAULT_TIMEOUT_MS,
     DEFAULT_WHATSAPP_API_VERSION,
@@ -464,5 +506,6 @@ module.exports = {
     normalizeWhatsAppPhoneDigits,
     createEmailProvider,
     createWhatsAppCloudProvider,
-    createSmsProvider
+    createSmsProvider,
+    createAndroidGatewaySmsAdapter
 };

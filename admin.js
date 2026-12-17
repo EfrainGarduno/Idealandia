@@ -241,7 +241,7 @@ const ADMIN_BLOCK_PERMISSIONS = {
     'admin-block-planes': ['admin.access'],
     'admin-block-finanzas': ['finanzas.read'],
     'admin-block-contexto': ['contexto.read'],
-    'admin-block-notificaciones': ['notificaciones.read', 'notificaciones.update', 'notificaciones.test', 'notificaciones.logs']
+    'admin-block-notificaciones': ['notificaciones.read', 'notificaciones.update', 'notificaciones.test', 'notificaciones.logs', 'notificaciones.gateway.read', 'notificaciones.gateway.manage']
 };
 
 const ADMIN_TAB_CONFIG = [
@@ -326,7 +326,7 @@ async function syncAdminTabsAndPermissions() {
         const hasFinanzasAccess = window.userAdminPermissions.has('finanzas.read');
         const hasContextoAccess = window.userAdminPermissions.has('contexto.read');
         const hasPensionesAccess = window.userAdminPermissions.has('asesoria_pensiones.read') || window.userAdminPermissions.has('asesoria_pensiones.update');
-        const hasNotifAccess = ['notificaciones.read', 'notificaciones.update', 'notificaciones.test', 'notificaciones.logs'].some(p => window.userAdminPermissions.has(p));
+        const hasNotifAccess = ['notificaciones.read', 'notificaciones.update', 'notificaciones.test', 'notificaciones.logs', 'notificaciones.gateway.read', 'notificaciones.gateway.manage'].some(p => window.userAdminPermissions.has(p));
 
         const btnConsola = document.querySelector('.admin-nav-block-btn[data-block="admin-block-consola"]');
         const btnPlanes = document.querySelector('.admin-nav-block-btn[data-block="admin-block-planes"]');
@@ -3506,7 +3506,7 @@ function initAdminBlocks() {
                     return;
                 }
             } else if (blockId === 'admin-block-notificaciones') {
-                const notifPerms = ['notificaciones.read', 'notificaciones.update', 'notificaciones.test', 'notificaciones.logs'];
+                const notifPerms = ['notificaciones.read', 'notificaciones.update', 'notificaciones.test', 'notificaciones.logs', 'notificaciones.gateway.read', 'notificaciones.gateway.manage'];
                 const hasNotif = notifPerms.some(p => window.userAdminPermissions && window.userAdminPermissions.has(p));
                 if (!hasNotif) {
                     if (window.showModal) window.showModal(STANDARD_UNAUTHORIZED_MESSAGE);
@@ -7115,6 +7115,11 @@ async function loadNotificacionesActiveSubtab() {
         btnSendPrueba.style.opacity = allowTest ? '1' : '0.5';
         btnSendPrueba.style.cursor = allowTest ? 'pointer' : 'not-allowed';
     }
+    const btnGatewaySubtab = document.getElementById('admin-notif-btn-subtab-gateway');
+    if (btnGatewaySubtab) {
+        const hasGwPerm = canNotif('notificaciones.gateway.read') || canNotif('notificaciones.gateway.manage');
+        btnGatewaySubtab.style.display = hasGwPerm ? 'inline-flex' : 'none';
+    }
     await loadNotificacionesProveedoresStatus();
     const activeBtn = document.querySelector('.admin-notif-subtab-btn.active');
     const target = activeBtn ? activeBtn.getAttribute('data-notiftab') : 'admin-notif-eventos';
@@ -7129,6 +7134,8 @@ async function loadNotificacionesActiveSubtab() {
         if (notifEventosCache.length === 0) await loadNotificacionesEventos();
         if (notifDestinatariosCache.length === 0) await loadNotificacionesDestinatarios();
         await loadNotificacionesHistorial();
+    } else if (target === 'admin-notif-gateway') {
+        await loadNotificacionesGateway();
     }
 }
 
@@ -7162,6 +7169,10 @@ function initNotificacionesAdmin() {
     });
     bindClick('admin-notif-btn-nuevo-dest', () => abrirModalNotifDestinatario(null));
     bindClick('admin-notif-btn-refresh-hist', () => loadNotificacionesHistorial());
+    bindClick('admin-notif-btn-refresh-gateway', () => loadNotificacionesGateway());
+    bindClick('admin-notif-btn-crear-gw-dispositivo', () => crearGatewayDispositivo());
+    bindClick('admin-notif-btn-refresh-gw-cola', () => loadGatewayCola());
+    bindClick('admin-notif-btn-refresh-gw-auditoria', () => loadGatewayAuditoria());
     bindClick('admin-notif-btn-enviar-prueba', () => enviarNotificacionPruebaAdmin());
     bindClick('btn-cerrar-modal-notif-dest', () => { document.getElementById('modal-notif-destinatario').style.display = 'none'; });
     bindClick('btn-cancelar-modal-notif-dest', () => { document.getElementById('modal-notif-destinatario').style.display = 'none'; });
@@ -7180,6 +7191,7 @@ function initNotificacionesAdmin() {
     bindChange('admin-notif-hist-canal', () => loadNotificacionesHistorial());
     bindChange('admin-notif-hist-estado', () => loadNotificacionesHistorial());
     bindChange('admin-notif-hist-prueba', () => loadNotificacionesHistorial());
+    bindChange('admin-notif-gw-cola-estado', () => loadGatewayCola());
     bindChange('admin-notif-prueba-canal', () => populateNotifPruebaDestinatarios());
 
     const todosChk = document.getElementById('notif-dest-todos-eventos');
@@ -7267,3 +7279,588 @@ window.loadNotificacionesPlantillas = loadNotificacionesPlantillas;
 window.loadNotificacionesHistorial = loadNotificacionesHistorial;
 window.loadNotificacionesActiveSubtab = loadNotificacionesActiveSubtab;
 window.initNotificacionesAdmin = initNotificacionesAdmin;
+
+// =============================================================================
+// SUBMÓDULO: GATEWAY SMS (Fase 3B.1 — Administración Web RBAC)
+// =============================================================================
+function formatGwEstadoBadge(estado) {
+    if (estado === 'ACTIVO' || estado === 'ENTREGADO' || estado === 'ENVIADO') {
+        return `<span style="background:#dcfce7;color:#166534;padding:3px 9px;border-radius:12px;font-weight:700;font-size:0.8em;">${escapeHTML(estado)}</span>`;
+    }
+    if (estado === 'PAUSADO' || estado === 'RECIBIDO' || estado === 'EN_PROCESO' || estado === 'PENDIENTE_ENROLAMIENTO') {
+        return `<span style="background:#fef3c7;color:#92400e;padding:3px 9px;border-radius:12px;font-weight:700;font-size:0.8em;">${escapeHTML(estado)}</span>`;
+    }
+    if (estado === 'REVOCADO' || estado === 'ERROR' || estado === 'UNCERTAIN_DISPATCH' || estado === 'CANCELADO' || estado === 'EXPIRADO') {
+        return `<span style="background:#fee2e2;color:#991b1b;padding:3px 9px;border-radius:12px;font-weight:700;font-size:0.8em;">${escapeHTML(estado)}</span>`;
+    }
+    return `<span style="background:#f1f5f9;color:#475569;padding:3px 9px;border-radius:12px;font-weight:700;font-size:0.8em;">${escapeHTML(estado || '-')}</span>`;
+}
+
+async function loadGatewayDispositivos() {
+    const tbody = document.getElementById('admin-notif-gw-dispositivos-tbody');
+    if (!tbody) return;
+    if (!canNotif('notificaciones.gateway.read')) {
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#64748b;">No tienes permiso para consultar dispositivos Gateway.</td></tr>';
+        return;
+    }
+    try {
+        const res = await fetch('/api/admin/notificaciones/gateway/dispositivos', { cache: 'no-store' });
+        const data = await res.json();
+        if (!res.ok) return handleAdminError(res, data, 'Error al cargar dispositivos Gateway.');
+        const list = Array.isArray(data.dispositivos) ? data.dispositivos : [];
+        if (list.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#64748b;">No hay dispositivos Gateway registrados.</td></tr>';
+            return;
+        }
+        const allowManage = canNotif('notificaciones.gateway.manage');
+        tbody.innerHTML = '';
+        list.forEach(d => {
+            const tr = document.createElement('tr');
+            const mode = d.sim_identity_mode || 'UNVERIFIED';
+            const validLabel = Number(d.sim_validada) === 1
+                ? '<span style="color:#166534;font-weight:700;">Validada</span>'
+                : '<span style="color:#991b1b;font-weight:700;">No validada</span>';
+            const revalTxt = Number(d.requires_revalidation) === 1
+                ? `<div style="color:#b91c1c;font-size:0.78rem;font-weight:600;">Requiere revalidación (${escapeHTML(d.last_sim_invalidation_code || 'SIM_REVALIDATION_REQUIRED')})</div>`
+                : '';
+            const simInfo = `<div><code>${escapeHTML(mode)}</code> · ${validLabel} · Época ${Number(d.sim_identity_epoch || 0)}</div>
+                <div style="font-size:0.78rem;color:#475569;">${escapeHTML(d.sim_carrier || '-')} | cardId=${escapeHTML(d.sim_card_id ?? '-')} | subId=${escapeHTML(d.sim_sub_id_actual ?? '-')} | slot=${escapeHTML(d.sim_slot_index ?? '-')}</div>
+                ${revalTxt}`;
+            const dispatchTxt = d.dispatch_authorized_until
+                ? `Autorizado hasta: ${formatNotifFecha(d.dispatch_authorized_until)}`
+                : 'Sin autorización vigente';
+            const permLabel = Number(d.send_sms_concedido) === 1
+                ? '<span style="color:#166534;font-weight:700;">Permiso concedido</span>'
+                : '<span style="color:#991b1b;font-weight:700;">Permiso revocado</span>';
+            const genTxt = d.auth_generation !== undefined && d.auth_generation !== null
+                ? ` · Gen ${Number(d.auth_generation)}`
+                : '';
+            const activeCommittedTxt = d.despachos_comprometidos_activos !== undefined && d.despachos_comprometidos_activos !== null
+                ? ` · COMMITTED activos: ${Number(d.despachos_comprometidos_activos)}`
+                : '';
+            const revocacionTxt = d.estado_revocacion
+                ? `<div style="font-size:0.76rem;color:#b45309;font-weight:600;">Revocación: ${escapeHTML(d.estado_revocacion)}</div>`
+                : '';
+            const hbTxt = `${permLabel}${genTxt}${activeCommittedTxt}${revocacionTxt}` + (d.ultimo_heartbeat_at ? `<div>Heartbeat: ${formatNotifFecha(d.ultimo_heartbeat_at)}</div>` : '<div>Sin heartbeat</div>');
+
+            const actionCell = document.createElement('td');
+            actionCell.style.textAlign = 'center';
+            const group = createAdminActionsGroup();
+            if (d.estado === 'ACTIVO') {
+                group.appendChild(createAdminActionButton({
+                    type: 'toggle-active',
+                    icon: 'fas fa-pause',
+                    title: 'Pausar dispositivo',
+                    disabled: !allowManage,
+                    onClick: () => cambiarEstadoGatewayDispositivo(d.id, 'PAUSADO', d.nombre)
+                }));
+            } else if (d.estado === 'PAUSADO') {
+                group.appendChild(createAdminActionButton({
+                    type: 'toggle-inactive',
+                    icon: 'fas fa-play',
+                    title: 'Reactivar dispositivo',
+                    disabled: !allowManage,
+                    onClick: () => cambiarEstadoGatewayDispositivo(d.id, 'ACTIVO', d.nombre)
+                }));
+            }
+            if (d.estado !== 'REVOCADO') {
+                if (Number(d.send_sms_concedido) !== 1) {
+                    group.appendChild(createAdminActionButton({
+                        type: 'toggle-inactive',
+                        icon: 'fas fa-paper-plane',
+                        title: 'Conceder permiso de envío',
+                        disabled: !allowManage,
+                        onClick: () => configurarPermisoEnvioGateway(d.id, true, d.nombre)
+                    }));
+                } else {
+                    group.appendChild(createAdminActionButton({
+                        type: 'toggle-active',
+                        icon: 'fas fa-shield-alt',
+                        title: 'Revocar permiso de envío',
+                        disabled: !allowManage,
+                        onClick: () => configurarPermisoEnvioGateway(d.id, false, d.nombre)
+                    }));
+                }
+                group.appendChild(createAdminActionButton({
+                    type: 'edit',
+                    icon: 'fas fa-sim-card',
+                    title: 'Validar SIM autorizada (telemetría explícita)',
+                    disabled: !allowManage,
+                    onClick: () => validarSimGatewayDispositivo(d.id, d.nombre)
+                }));
+                group.appendChild(createAdminActionButton({
+                    type: 'edit',
+                    icon: 'fas fa-key',
+                    title: 'Solicitar re-enrolamiento (nueva credencial)',
+                    disabled: !allowManage,
+                    onClick: () => rotarSecretoGatewayDispositivo(d.id, d.nombre)
+                }));
+                group.appendChild(createAdminActionButton({
+                    type: 'revoke',
+                    icon: 'fas fa-ban',
+                    title: 'Revocar dispositivo',
+                    disabled: !allowManage,
+                    onClick: () => revocarGatewayDispositivo(d.id, d.nombre)
+                }));
+            }
+            actionCell.appendChild(group);
+
+            tr.innerHTML = `
+                <td>
+                    <div style="font-weight:600;color:#1e293b;">#${Number(d.id)} · ${escapeHTML(d.nombre)}</div>
+                    <div style="font-size:0.76rem;color:#64748b;"><code>${escapeHTML(d.device_uuid)}</code></div>
+                    <div style="font-size:0.76rem;color:#475569;">${escapeHTML(d.modelo || '-')} ${d.android_version ? `(Android ${escapeHTML(d.android_version)})` : ''}</div>
+                </td>
+                <td style="text-align:center;">${formatGwEstadoBadge(d.estado)}</td>
+                <td>${simInfo}</td>
+                <td style="font-size:0.8rem;color:#334155;">
+                    <div>${escapeHTML(dispatchTxt)}</div>
+                    <div style="color:#64748b;">${hbTxt}</div>
+                </td>
+            `;
+            tr.appendChild(actionCell);
+            tbody.appendChild(tr);
+        });
+    } catch (err) {
+        console.error('Error cargando dispositivos Gateway:', err);
+    }
+}
+
+async function cambiarEstadoGatewayDispositivo(id, nuevoEstado, nombre) {
+    if (!canNotif('notificaciones.gateway.manage')) {
+        if (window.showModal) window.showModal(STANDARD_UNAUTHORIZED_MESSAGE);
+        return;
+    }
+    const accion = nuevoEstado === 'PAUSADO' ? 'pausar' : 'reactivar';
+    if (!window.showConfirm(`¿Confirmas ${accion} el dispositivo Gateway "${nombre}" (#${id})?`, {
+        title: 'Confirmar',
+        confirmText: 'Confirmar',
+        cancelText: 'Cancelar',
+        confirmClass: 'custom-modal-btn primary'
+    })) return;
+    try {
+        const res = await fetch(`/api/admin/notificaciones/gateway/dispositivos/${id}/estado`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ estado: nuevoEstado })
+        });
+        const data = await res.json();
+        if (!res.ok) return handleAdminError(res, data, `Error al ${accion} dispositivo.`);
+        await loadNotificacionesGateway();
+    } catch (err) {
+        if (window.showModal) window.showModal(`Error de red al ${accion} dispositivo.`);
+    }
+}
+
+async function revocarGatewayDispositivo(id, nombre) {
+    if (!canNotif('notificaciones.gateway.manage')) {
+        if (window.showModal) window.showModal(STANDARD_UNAUTHORIZED_MESSAGE);
+        return;
+    }
+    if (!window.showConfirm(`ADVERTENCIA: Revocar "${nombre}" (#${id}) es irreversible y purgará sus credenciales. ¿Continuar?`, {
+        title: 'Confirmar',
+        confirmText: 'Continuar',
+        cancelText: 'Cancelar',
+        confirmClass: 'custom-modal-btn danger'
+    })) return;
+
+    const motivo = await window.showPrompt(`Motivo de la revocación del dispositivo Gateway "${nombre}" (#${id}):`, {
+        title: 'Motivo de revocación',
+        confirmText: 'Continuar',
+        cancelText: 'Cancelar',
+        confirmClass: 'custom-modal-btn danger',
+        input: { placeholder: 'Escriba el motivo administrativo...', required: true, minHeight: 120 }
+    });
+    if (!motivo || !motivo.trim()) {
+        if (window.showModal) window.showModal('El motivo de revocación es obligatorio.');
+        return;
+    }
+    try {
+        const res = await fetch(`/api/admin/notificaciones/gateway/dispositivos/${id}/revocar`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ motivo })
+        });
+        const data = await res.json();
+        if (!res.ok) return handleAdminError(res, data, 'Error al revocar dispositivo.');
+        await loadNotificacionesGateway();
+    } catch (err) {
+        if (window.showModal) window.showModal('Error de red al revocar dispositivo.');
+    }
+}
+
+let permisoEnvioGatewayEnCurso = false;
+
+async function configurarPermisoEnvioGateway(id, conceder, nombre) {
+    if (!canNotif('notificaciones.gateway.manage')) {
+        if (window.showModal) window.showModal(STANDARD_UNAUTHORIZED_MESSAGE);
+        return;
+    }
+    if (permisoEnvioGatewayEnCurso) return;
+    const accion = conceder ? 'conceder' : 'revocar';
+    if (!window.showConfirm(`¿Confirmas ${accion} el permiso de envío SMS del dispositivo Gateway "${nombre}" (#${id})?`, {
+        title: 'Confirmar',
+        confirmText: 'Confirmar',
+        cancelText: 'Cancelar',
+        confirmClass: 'custom-modal-btn primary'
+    })) return;
+
+    const motivo = await window.showPrompt(`Motivo para ${accion} el permiso de envío SMS del dispositivo "${nombre}" (#${id}):`, {
+        title: 'Motivo administrativo',
+        confirmText: 'Confirmar',
+        cancelText: 'Cancelar',
+        confirmClass: 'custom-modal-btn primary',
+        input: { placeholder: 'Escriba el motivo obligatorio...', required: true, minHeight: 120 }
+    });
+    if (!motivo || !motivo.trim()) {
+        if (window.showModal) window.showModal('El motivo administrativo es obligatorio.');
+        return;
+    }
+    permisoEnvioGatewayEnCurso = true;
+    try {
+        const res = await fetch(`/api/admin/sms-gateway/dispositivos/${id}/permiso-envio`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ send_sms_concedido: Boolean(conceder), motivo: motivo.trim() })
+        });
+        const data = await res.json();
+        if (!res.ok) return handleAdminError(res, data, `Error al ${accion} permiso de envío.`);
+        if (window.showModal) {
+            const detalle = data.estado_revocacion
+                ? ` Revocación: ${data.estado_revocacion} · COMMITTED activos: ${Number(data.despachos_comprometidos_activos || 0)}.`
+                : '';
+            window.showModal(`Permiso de envío ${conceder ? 'concedido' : 'revocado'} para "${nombre}" (#${id}).${detalle}`);
+        }
+        await loadNotificacionesGateway();
+    } catch (err) {
+        if (window.showModal) window.showModal(`Error de red al ${accion} permiso de envío.`);
+    } finally {
+        permisoEnvioGatewayEnCurso = false;
+    }
+}
+
+function mostrarGwEnrollPayload(payloadJson) {
+    const wrap = document.getElementById('admin-notif-gw-enroll-payload-wrap');
+    const ta = document.getElementById('admin-notif-gw-enroll-payload');
+    if (wrap && ta) {
+        ta.value = payloadJson;
+        wrap.style.display = 'block';
+        ta.focus();
+        if (typeof ta.select === 'function') ta.select();
+    }
+    if (window.showModal) window.showModal('Payload QR de enrolamiento generado. Copia el JSON, genera el QR y escanealo con la APK del teléfono. El token se muestra una sola vez.');
+}
+
+function pedirGwApiBaseUrl() {
+    const origin = (window.location && window.location.origin && window.location.origin !== 'null') ? window.location.origin : '';
+    if (window.showModal) window.showModal(`La api_base_url para el payload QR es: ${origin}. Copia este valor al generar el código QR con el dispositivo.`);
+    return origin;
+}
+
+function pedirNombreGatewayDispositivo() {
+    const nombre = 'Gateway';
+    if (window.showModal) window.showModal(`El nombre del nuevo dispositivo Gateway es: ${nombre}.`);
+    return nombre;
+}
+
+async function crearGatewayDispositivo() {
+    if (!canNotif('notificaciones.gateway.manage')) {
+        if (window.showModal) window.showModal(STANDARD_UNAUTHORIZED_MESSAGE);
+        return;
+    }
+    const nombre = await pedirNombreGatewayDispositivo();
+    if (!nombre) return;
+    const apiBaseUrl = pedirGwApiBaseUrl();
+    if (!apiBaseUrl || !apiBaseUrl.toLowerCase().startsWith('https://')) {
+        if (window.showModal) window.showModal('La api_base_url debe ser una URL HTTPS válida.');
+        return;
+    }
+    try {
+        const res = await fetch('/api/admin/notificaciones/gateway/dispositivos', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ nombre: nombre.trim() })
+        });
+        const data = await res.json();
+        if (!res.ok) return handleAdminError(res, data, 'Error al crear dispositivo Gateway.');
+        const disp = data.dispositivo || {};
+        mostrarGwEnrollPayload(JSON.stringify({
+            api_base_url: apiBaseUrl.replace(/\/+$/, ''),
+            device_uuid: disp.device_uuid,
+            enrollment_token: disp.enrollment_token
+        }));
+        await loadNotificacionesGateway();
+    } catch (err) {
+        if (window.showModal) window.showModal('Error de red al crear dispositivo Gateway.');
+    }
+}
+
+async function validarSimGatewayDispositivo(id, nombre) {
+    if (!canNotif('notificaciones.gateway.manage')) {
+        if (window.showModal) window.showModal(STANDARD_UNAUTHORIZED_MESSAGE);
+        return;
+    }
+    const simJson = await window.showPrompt(`Telemetría SIM para validar "${nombre}" (#${id}):`, {
+        title: 'Telemetría SIM',
+        confirmText: 'Validar',
+        cancelText: 'Cancelar',
+        confirmClass: 'custom-modal-btn primary',
+        input: {
+            name: 'simJson',
+            placeholder: '{"cardId":10,"carrierId":2476,"slotIndex":0,"subId":13,"mcc":"334","mnc":"140","carrier":"BAIT","displayName":"Mi Bait","isEmbedded":false,"loaded":true}',
+            required: true,
+            minHeight: 200
+        }
+    });
+    if (!simJson || !simJson.trim()) {
+        if (window.showModal) window.showModal('La telemetría SIM es obligatoria.');
+        return;
+    }
+    let sim;
+    try {
+        sim = JSON.parse(simJson);
+    } catch (err) {
+        if (window.showModal) window.showModal('La telemetría SIM no es JSON válido.');
+        return;
+    }
+    const modoInput = await window.showPrompt(`Modo de identidad SIM (CARD_ID u ICCID) para "${nombre}" (#${id}):`, {
+        title: 'Modo de identidad',
+        confirmText: 'Aceptar',
+        cancelText: 'Cancelar',
+        confirmClass: 'custom-modal-btn primary',
+        input: {
+            name: 'identityMode',
+            placeholder: 'CARD_ID o ICCID',
+            required: true
+        }
+    });
+    if (!modoInput || !modoInput.trim()) {
+        if (window.showModal) window.showModal('El modo de identidad SIM es obligatorio.');
+        return;
+    }
+    const modoRaw = modoInput.trim().toUpperCase();
+    if (modoRaw !== 'CARD_ID' && modoRaw !== 'ICCID') {
+        if (window.showModal) window.showModal('Modo de identidad inválido. Use CARD_ID o ICCID.');
+        return;
+    }
+    const motivoInput = await window.showPrompt(`Motivo de la validación SIM para "${nombre}" (#${id}):`, {
+        title: 'Motivo de validación',
+        confirmText: 'Validar',
+        cancelText: 'Cancelar',
+        confirmClass: 'custom-modal-btn primary',
+        input: { placeholder: 'Motivo opcional...', required: false, minHeight: 80 }
+    });
+    const motivo = motivoInput || '';
+    try {
+        const res = await fetch(`/api/admin/notificaciones/gateway/dispositivos/${id}/validar-sim`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sim, identity_mode: modoRaw.trim().toUpperCase(), motivo })
+        });
+        const data = await res.json();
+        if (!res.ok) return handleAdminError(res, data, 'Error al validar SIM del dispositivo Gateway.');
+        if (window.showModal) window.showModal(`SIM validada para "${nombre}" (#${id}).`);
+        await loadNotificacionesGateway();
+    } catch (err) {
+        if (window.showModal) window.showModal('Error de red al validar SIM del dispositivo Gateway.');
+    }
+}
+
+async function rotarSecretoGatewayDispositivo(id, nombre) {
+    if (!canNotif('notificaciones.gateway.manage')) {
+        if (window.showModal) window.showModal(STANDARD_UNAUTHORIZED_MESSAGE);
+        return;
+    }
+    if (!window.showConfirm(`¿Solicitar re-enrolamiento de "${nombre}" (#${id})? Se invalidará la credencial actual y se emitirá un nuevo enrollment_token.`, {
+        title: 'Confirmar',
+        confirmText: 'Continuar',
+        cancelText: 'Cancelar',
+        confirmClass: 'custom-modal-btn warning'
+    })) return;
+    const apiBaseUrl = pedirGwApiBaseUrl();
+    if (!apiBaseUrl || !apiBaseUrl.toLowerCase().startsWith('https://')) {
+        if (window.showModal) window.showModal('La api_base_url debe ser una URL HTTPS válida.');
+        return;
+    }
+    try {
+        const res = await fetch(`/api/admin/notificaciones/gateway/dispositivos/${id}/rotar-secreto`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({})
+        });
+        const data = await res.json();
+        if (!res.ok) return handleAdminError(res, data, 'Error al solicitar re-enrolamiento del dispositivo Gateway.');
+        mostrarGwEnrollPayload(JSON.stringify({
+            api_base_url: apiBaseUrl.replace(/\/+$/, ''),
+            device_uuid: data.device_uuid,
+            enrollment_token: data.enrollment_token
+        }));
+        await loadNotificacionesGateway();
+    } catch (err) {
+        if (window.showModal) window.showModal('Error de red al solicitar re-enrolamiento del dispositivo Gateway.');
+    }
+}
+
+async function loadGatewayCola() {
+    const tbody = document.getElementById('admin-notif-gw-cola-tbody');
+    if (!tbody) return;
+    if (!canNotif('notificaciones.gateway.read')) {
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#64748b;">No tienes permiso para consultar la cola Gateway.</td></tr>';
+        return;
+    }
+    const estado = document.getElementById('admin-notif-gw-cola-estado')?.value || '';
+    const qs = estado ? `?estado=${encodeURIComponent(estado)}&limit=50` : '?limit=50';
+    try {
+        const res = await fetch(`/api/admin/notificaciones/gateway/cola${qs}`, { cache: 'no-store' });
+        const data = await res.json();
+        if (!res.ok) return handleAdminError(res, data, 'Error al cargar cola Gateway.');
+        const rows = Array.isArray(data.registros) ? data.registros : [];
+        if (rows.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#64748b;">Sin mensajes en cola con los filtros actuales.</td></tr>';
+            return;
+        }
+        const allowManage = canNotif('notificaciones.gateway.manage');
+        tbody.innerHTML = '';
+        rows.forEach(r => {
+            const tr = document.createElement('tr');
+            let errTxt = r.error_codigo ? `[${r.error_codigo}] ${r.error_detalle || ''}` : (r.error_detalle || '-');
+            if (r.entrega_fallida_at) {
+                errTxt += ` | ENTREGA FALLIDA: ${escapeHTML(r.entrega_fallida_error_codigo || 'DELIVERED_CALLBACK_FAILED')} (${formatNotifFecha(r.entrega_fallida_at)})`;
+            }
+            const actionCell = document.createElement('td');
+            actionCell.style.textAlign = 'center';
+            const group = createAdminActionsGroup();
+            if (['ERROR', 'EXPIRADO'].includes(r.estado)) {
+                group.appendChild(createAdminActionButton({
+                    type: 'edit',
+                    icon: 'fas fa-rotate-right',
+                    title: 'Reencolar manualmente',
+                    disabled: !allowManage,
+                    onClick: () => reencolarGatewayCola(r.id)
+                }));
+            }
+            if (['PENDIENTE', 'RECIBIDO', 'EN_PROCESO'].includes(r.estado)) {
+                group.appendChild(createAdminActionButton({
+                    type: 'delete',
+                    icon: 'fas fa-xmark',
+                    title: 'Cancelar solicitud',
+                    disabled: !allowManage,
+                    onClick: () => cancelarGatewayCola(r.id)
+                }));
+            }
+            actionCell.appendChild(group);
+
+            tr.innerHTML = `
+                <td style="font-size:0.8rem;white-space:nowrap;">${formatNotifFecha(r.created_at)}</td>
+                <td>
+                    <div style="font-size:0.78rem;"><code>${escapeHTML(r.mensaje_uuid)}</code></div>
+                    <div style="font-size:0.82rem;color:#334155;">${escapeHTML(r.destinatario_e164)}</div>
+                </td>
+                <td style="text-align:center;">${formatGwEstadoBadge(r.estado)}</td>
+                <td style="font-size:0.8rem;">Disp: ${r.dispositivo_asignado_id ?? '-'}</td>
+                <td style="text-align:center;font-size:0.82rem;">${Number(r.intentos || 0)}/${Number(r.max_intentos || 3)}</td>
+                <td style="font-size:0.8rem;color:#475569;max-width:240px;">${escapeHTML(errTxt)}</td>
+            `;
+            tr.appendChild(actionCell);
+            tbody.appendChild(tr);
+        });
+    } catch (err) {
+        console.error('Error cargando cola Gateway:', err);
+    }
+}
+
+async function reencolarGatewayCola(id) {
+    if (!canNotif('notificaciones.gateway.manage')) {
+        if (window.showModal) window.showModal(STANDARD_UNAUTHORIZED_MESSAGE);
+        return;
+    }
+    if (window.showModal) window.showModal('Motivo del reencolado manual: Se creará un mensaje nuevo con UUID distinto; el actual permanecerá terminal.');
+    const motivo = 'Reencolado manual desde consola administrativa';
+    if (!window.showConfirm(`¿Reencolar manualmente el mensaje #${id} como mensaje nuevo?`, {
+        title: 'Confirmar',
+        confirmText: 'Reencolar',
+        cancelText: 'Cancelar',
+        confirmClass: 'custom-modal-btn primary'
+    })) return;
+    try {
+        const res = await fetch(`/api/admin/notificaciones/gateway/cola/${id}/reencolar`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ motivo })
+        });
+        const data = await res.json();
+        if (!res.ok) return handleAdminError(res, data, 'Error al reencolar mensaje.');
+        await loadNotificacionesGateway();
+    } catch (err) {
+        if (window.showModal) window.showModal('Error de red al reencolar mensaje.');
+    }
+}
+
+async function cancelarGatewayCola(id) {
+    if (!canNotif('notificaciones.gateway.manage')) {
+        if (window.showModal) window.showModal(STANDARD_UNAUTHORIZED_MESSAGE);
+        return;
+    }
+    if (!window.showConfirm(`¿Cancelar el mensaje de cola #${id}?`, {
+        title: 'Confirmar',
+        confirmText: 'Cancelar',
+        cancelText: 'No cancelar',
+        confirmClass: 'custom-modal-btn danger'
+    })) return;
+    try {
+        const res = await fetch(`/api/admin/notificaciones/gateway/cola/${id}/cancelar`, { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) return handleAdminError(res, data, 'Error al cancelar mensaje.');
+        await loadNotificacionesGateway();
+    } catch (err) {
+        if (window.showModal) window.showModal('Error de red al cancelar mensaje.');
+    }
+}
+
+async function loadGatewayAuditoria() {
+    const tbody = document.getElementById('admin-notif-gw-auditoria-tbody');
+    if (!tbody) return;
+    if (!canNotif('notificaciones.gateway.read')) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#64748b;">No tienes permiso para consultar la auditoría Gateway.</td></tr>';
+        return;
+    }
+    try {
+        const res = await fetch('/api/admin/notificaciones/gateway/auditoria?limit=50', { cache: 'no-store' });
+        const data = await res.json();
+        if (!res.ok) return handleAdminError(res, data, 'Error al cargar auditoría Gateway.');
+        const rows = Array.isArray(data.registros) ? data.registros : [];
+        if (rows.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#64748b;">Sin eventos de auditoría registrados.</td></tr>';
+            return;
+        }
+        tbody.innerHTML = '';
+        rows.forEach(r => {
+            const tr = document.createElement('tr');
+            const detailStr = r.detalle ? (typeof r.detalle === 'string' ? r.detalle : JSON.stringify(r.detalle)) : '-';
+            tr.innerHTML = `
+                <td style="font-size:0.8rem;white-space:nowrap;">${formatNotifFecha(r.created_at)}</td>
+                <td><code>${escapeHTML(r.evento_tipo)}</code></td>
+                <td style="font-size:0.8rem;">${escapeHTML(r.actor_tipo)} ${r.actor_id ? `(${escapeHTML(r.actor_id)})` : ''}</td>
+                <td style="font-size:0.8rem;">Disp: ${r.dispositivo_id ?? '-'} | Cola: ${r.cola_id ?? '-'}</td>
+                <td style="font-size:0.8rem;"><code>${escapeHTML(r.ip_origen || '-')}</code></td>
+                <td style="font-size:0.78rem;color:#475569;max-width:260px;">${escapeHTML(detailStr.slice(0, 180))}</td>
+            `;
+            tbody.appendChild(tr);
+        });
+    } catch (err) {
+        console.error('Error cargando auditoría Gateway:', err);
+    }
+}
+
+async function loadNotificacionesGateway() {
+    await Promise.all([
+        loadGatewayDispositivos(),
+        loadGatewayCola(),
+        loadGatewayAuditoria()
+    ]);
+}
+
+window.loadNotificacionesGateway = loadNotificacionesGateway;
+window.loadGatewayDispositivos = loadGatewayDispositivos;
+window.loadGatewayCola = loadGatewayCola;
+window.loadGatewayAuditoria = loadGatewayAuditoria;

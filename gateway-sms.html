@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gateway SMS — Operación</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 16px; background: #0f172a; color: #f8fafc; }
+    .top-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+    button { padding: 10px 16px; border-radius: 8px; border: none; background: #2563eb; color: #fff; font-weight: 600; margin-top: 10px; cursor: pointer; }
+    .btn-back { background: #334155; margin-top: 0; }
+    .btn-perm { background: #334155; }
+    .btn-dispatch { background: #0f766e; }
+    .btn-service-stop { background: #b91c1c; }
+    .card { margin-top: 12px; padding: 12px; border-radius: 8px; background: #1e293b; }
+    .card h3 { margin: 0 0 8px 0; font-size: 15px; }
+    .row { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid #334155; font-size: 14px; }
+    .row:last-child { border-bottom: none; }
+    .label { color: #94a3b8; }
+    .value { font-weight: 600; text-align: right; }
+    .note { margin-top: 8px; font-size: 13px; color: #94a3b8; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <h2 style="margin:0;">Gateway SMS</h2>
+    <button id="btn-back-idealandia" type="button" class="btn-back">Volver a Idealandia</button>
+  </div>
+
+  <div class="card" id="gateway-enrollment-card">
+    <div class="row"><span class="label">Dispositivo / Identidad</span><span id="val-device" class="value">Cargando...</span></div>
+    <div class="row"><span class="label">Lectura estado telefónico (READ_PHONE_STATE)</span><span id="val-phone-state" class="value">Cargando...</span></div>
+    <div class="row"><span class="label">Permiso Android SEND_SMS</span><span id="val-send-sms" class="value">Cargando...</span></div>
+  </div>
+
+  <div class="card" id="gateway-autonomous-card">
+    <h3>D. Servicio autónomo Android</h3>
+    <div class="row"><span class="label">Servicio autónomo</span><span id="val-service-enabled" class="value">Cargando...</span></div>
+    <div class="row"><span class="label">Estado del servicio</span><span id="val-service-state" class="value">Cargando...</span></div>
+    <div class="row"><span class="label">Último heartbeat</span><span id="val-service-heartbeat" class="value">—</span></div>
+    <div class="row"><span class="label">Último ciclo</span><span id="val-service-cycle" class="value">—</span></div>
+    <div class="row"><span class="label">Último resultado</span><span id="val-service-outcome" class="value">—</span></div>
+    <div class="row"><span class="label">Bloqueo de drenado</span><span id="val-service-blocked" class="value">—</span></div>
+    <div id="val-service-note" class="note">El servicio en primer plano solo despacha si el dispositivo está enrolado y Android concedió SEND_SMS y READ_PHONE_STATE. Al apagarlo deja de ejecutar ciclos y heartbeat; los reportes ya persistidos no se reenvían como SMS.</div>
+  </div>
+
+  <div class="card" id="gateway-physical-sim-card">
+    <h3>A. SIM física detectada</h3>
+    <div class="row"><span class="label">Operador</span><span id="val-phy-carrier" class="value">Cargando...</span></div>
+    <div class="row"><span class="label">cardId</span><span id="val-phy-card" class="value">Cargando...</span></div>
+    <div class="row"><span class="label">carrierId</span><span id="val-phy-carrier-id" class="value">Cargando...</span></div>
+    <div class="row"><span class="label">MCC/MNC</span><span id="val-phy-mcc-mnc" class="value">Cargando...</span></div>
+    <div class="row"><span class="label">Slot</span><span id="val-phy-slot" class="value">Cargando...</span></div>
+    <div class="row"><span class="label">subId dinámico</span><span id="val-phy-sub" class="value">Cargando...</span></div>
+    <div class="row"><span class="label">Tipo</span><span id="val-phy-type" class="value">Cargando...</span></div>
+    <div id="val-phy-note" class="note">Lectura local de Android, sin conexión al servidor.</div>
+  </div>
+
+  <div class="card" id="gateway-authorized-sim-card">
+    <h3>B. Identidad SIM autorizada (backend)</h3>
+    <div class="row"><span class="label">SIM validada</span><span id="val-auth-validada" class="value">No consultada todavía</span></div>
+    <div class="row"><span class="label">Modo de identidad</span><span id="val-auth-mode" class="value">No consultada todavía</span></div>
+    <div class="row"><span class="label">cardId autorizado</span><span id="val-auth-card" class="value">No consultada todavía</span></div>
+    <div class="row"><span class="label">Época SIM</span><span id="val-auth-epoch" class="value">No consultada todavía</span></div>
+    <div class="row"><span class="label">Requiere revalidación</span><span id="val-auth-reval" class="value">No consultada todavía</span></div>
+    <div class="row"><span class="label">Estado del dispositivo</span><span id="val-auth-estado" class="value">No consultada todavía</span></div>
+    <div class="row"><span class="label">send_sms_concedido</span><span id="val-auth-send" class="value">No consultada todavía</span></div>
+    <div class="row"><span class="label">auth_generation</span><span id="val-auth-gen" class="value">No consultada todavía</span></div>
+    <div id="val-auth-note" class="note">Datos del servidor, obtenidos con una consulta GET autenticada de solo lectura.</div>
+  </div>
+
+  <div class="card" id="gateway-connectivity-card">
+    <h3>C. Conectividad HTTPS</h3>
+    <div class="row"><span class="label">Endpoint configurado</span><span id="val-conn" class="value">Cargando...</span></div>
+    <div class="row"><span class="label">Servidor accesible</span><span id="val-conn-server" class="value">No comprobado todavía</span></div>
+    <div class="row"><span class="label">Autenticación con el servidor</span><span id="val-conn-auth" class="value">No comprobada todavía</span></div>
+    <div class="row"><span class="label">Error técnico</span><span id="val-conn-error" class="value">—</span></div>
+    <div id="val-conn-note" class="note">Tener una URL configurada no significa estar conectado. El túnel ADB (si aplica) no se comprueba desde la aplicación.</div>
+  </div>
+
+  <div class="actions">
+    <button id="btn-phone-state-perm" type="button" class="btn-perm">Solicitar permiso de lectura telefónica</button>
+    <button id="btn-refresh-auth" type="button" class="btn-perm">Consultar identidad autorizada</button>
+    <button id="btn-send-sms-perm" type="button" class="btn-perm">Solicitar permiso SEND_SMS</button>
+    <button id="btn-run-dispatch" type="button" class="btn-dispatch">Ejecutar ciclo de despacho</button>
+    <button id="btn-service-toggle" type="button" class="btn-dispatch">Activar servicio autónomo</button>
+  </div>
+
+  <div id="perm-status" class="card" style="display:none;"></div>
+  <div id="status" class="card">Listo. Al abrir solo se lee el estado local y, si el dispositivo está enrolado, se consulta la identidad autorizada (GET de solo lectura). No se solicitan permisos automáticamente al abrir.</div>
+
+  <script src="gateway-enroll.js"></script>
+  <script>
+    (function () {
+      const btnBack = document.getElementById('btn-back-idealandia');
+      const btnPhoneStatePerm = document.getElementById('btn-phone-state-perm');
+      const btnRefreshAuth = document.getElementById('btn-refresh-auth');
+      const btnPerm = document.getElementById('btn-send-sms-perm');
+      const btnDispatch = document.getElementById('btn-run-dispatch');
+      const btnServiceToggle = document.getElementById('btn-service-toggle');
+      const permStatusEl = document.getElementById('perm-status');
+      const statusEl = document.getElementById('status');
+      let autonomousEnabled = false;
+
+      function setText(id, text) {
+        const el = document.getElementById(id);
+        if (el) el.textContent = text;
+      }
+      function fmtBool(v) {
+        if (v === true) return 'Sí';
+        if (v === false) return 'No';
+        return 'No disponible';
+      }
+      function fmtVal(v) {
+        if (v === null || v === undefined || v === '') return 'No disponible';
+        return String(v);
+      }
+      function fmtPerm(v) {
+        if (v === true) return 'Concedido';
+        if (v === false) return 'Denegado';
+        return 'No disponible';
+      }
+      function fmtTime(v) {
+        const n = typeof v === 'number' ? v : Number(v || 0);
+        return n > 0 ? new Date(n).toLocaleString() : '—';
+      }
+      function renderAutonomousStatus(st) {
+        autonomousEnabled = Boolean(st && (st.autonomousEnabled === true || st.serviceEnabled === true || st.enabled === true));
+        setText('val-service-enabled', autonomousEnabled ? 'Activado' : 'Desactivado');
+        setText('val-service-state', (st && st.serviceState) ? String(st.serviceState) : (autonomousEnabled ? 'STARTING' : 'DISABLED'));
+        setText('val-service-heartbeat', fmtTime(st && st.lastHeartbeatAtMs));
+        setText('val-service-cycle', fmtTime(st && (st.lastCycleAtMs || st.lastDispatchAtMs)));
+        const outcome = (st && (st.lastOutcomeCode || st.lastErrorCode)) ? String(st.lastOutcomeCode || st.lastErrorCode) : '—';
+        setText('val-service-outcome', outcome);
+        setText('val-service-blocked', (st && st.blockedReason) ? String(st.blockedReason) : '—');
+        if (btnServiceToggle) {
+          btnServiceToggle.textContent = autonomousEnabled ? 'Apagar servicio autónomo' : 'Activar servicio autónomo';
+          btnServiceToggle.classList.toggle('btn-service-stop', autonomousEnabled);
+          btnServiceToggle.classList.toggle('btn-dispatch', !autonomousEnabled);
+        }
+      }
+      function getPlugin() {
+        return (typeof window !== 'undefined' && window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.GatewaySms)
+          ? window.Capacitor.Plugins.GatewaySms
+          : null;
+      }
+      function setPhysicalUnavailable(note) {
+        setText('val-phy-carrier', 'No disponible');
+        setText('val-phy-card', 'No disponible');
+        setText('val-phy-carrier-id', 'No disponible');
+        setText('val-phy-mcc-mnc', 'No disponible');
+        setText('val-phy-slot', 'No disponible');
+        setText('val-phy-sub', 'No disponible');
+        setText('val-phy-type', 'No disponible');
+        setText('val-phy-note', note);
+      }
+      function setAuthorizedUnavailable(note) {
+        setText('val-auth-validada', 'No disponible');
+        setText('val-auth-mode', 'No disponible');
+        setText('val-auth-card', 'No disponible');
+        setText('val-auth-epoch', 'No disponible');
+        setText('val-auth-reval', 'No disponible');
+        setText('val-auth-estado', 'No disponible');
+        setText('val-auth-send', 'No disponible');
+        setText('val-auth-gen', 'No disponible');
+        setText('val-auth-note', note);
+      }
+      function renderConnectivity(authOut, apiBaseUrl) {
+        setText('val-conn', apiBaseUrl ? apiBaseUrl : 'No configurado');
+        const loopbackNote = (apiBaseUrl && apiBaseUrl.indexOf('https://127.0.0.1') === 0)
+          ? 'Este endpoint es el loopback del teléfono: el servidor solo es alcanzable con un túnel ADB reverse activo, lo cual no se comprueba desde la aplicación.'
+          : 'El estado del túnel ADB no se comprueba desde la aplicación.';
+        setText('val-conn-note', loopbackNote);
+        if (!authOut) {
+          setText('val-conn-server', 'No comprobado todavía');
+          setText('val-conn-auth', 'No comprobada todavía');
+          setText('val-conn-error', '—');
+          return;
+        }
+        const c = authOut.connectivity || 'UNKNOWN';
+        if (authOut.ok) {
+          setText('val-conn-server', 'Sí, el servidor respondió y autenticó la solicitud');
+          setText('val-conn-auth', 'Válida');
+          setText('val-conn-error', '—');
+        } else if (c === 'AUTH_ERROR') {
+          setText('val-conn-server', 'El servidor respondió, pero la autenticación falló o falta');
+          setText('val-conn-auth', 'Inválida o ausente');
+          setText('val-conn-error', (authOut.code || 'AUTH_ERROR') + (authOut.message ? ' — ' + authOut.message : ''));
+        } else if (c === 'DEVICE_NOT_FOUND') {
+          setText('val-conn-server', 'El servidor respondió; el dispositivo no fue encontrado');
+          setText('val-conn-auth', 'Válida');
+          setText('val-conn-error', (authOut.code || 'DEVICE_NOT_FOUND') + (authOut.message ? ' — ' + authOut.message : ''));
+        } else if (c === 'TLS_ERROR') {
+          setText('val-conn-server', 'No accesible (error TLS al conectar)');
+          setText('val-conn-auth', 'No comprobada');
+          setText('val-conn-error', (authOut.code || 'TLS_ERROR') + (authOut.message ? ' — ' + authOut.message : ''));
+        } else if (c === 'NETWORK_ERROR') {
+          setText('val-conn-server', 'No accesible (sin respuesta del servidor)');
+          setText('val-conn-auth', 'No comprobada');
+          setText('val-conn-error', (authOut.code || 'NETWORK_ERROR') + (authOut.message ? ' — ' + authOut.message : ''));
+        } else if (c === 'HTTPS_REQUIRED') {
+          setText('val-conn-server', 'No accesible (endpoint no válido para HTTPS)');
+          setText('val-conn-auth', 'No comprobada');
+          setText('val-conn-error', (authOut.code || 'HTTPS_REQUIRED') + (authOut.message ? ' — ' + authOut.message : ''));
+        } else {
+          setText('val-conn-server', 'No comprobado');
+          setText('val-conn-auth', 'No comprobada');
+          setText('val-conn-error', (authOut.code || 'UNKNOWN') + (authOut.message ? ' — ' + authOut.message : ''));
+        }
+      }
+
+      if (btnBack) {
+        btnBack.addEventListener('click', function () {
+          window.location.replace('index.html');
+        });
+      }
+
+      async function loadReadOnlyStatus() {
+        const plugin = getPlugin();
+        if (!plugin || typeof plugin.getStatus !== 'function') {
+          setText('val-device', 'Plugin no disponible');
+          setText('val-phone-state', 'No disponible');
+          setText('val-send-sms', 'No disponible');
+          setPhysicalUnavailable('Plugin no disponible: no se puede leer la SIM física.');
+          setAuthorizedUnavailable('No se pudo consultar la autorización del servidor.');
+          renderAutonomousStatus(null);
+          renderConnectivity(null, '');
+          return;
+        }
+        let st;
+        try {
+          st = await plugin.getStatus();
+        } catch (err) {
+          statusEl.textContent = 'No se pudo consultar el estado local: ' + (err && err.message ? err.message : 'Error');
+          setPhysicalUnavailable('No disponible: error al leer el estado local.');
+          setAuthorizedUnavailable('No se pudo consultar la autorización del servidor.');
+          renderAutonomousStatus(null);
+          renderConnectivity(null, '');
+          return;
+        }
+
+        const hasCredentials = Boolean(st && st.hasCredentials);
+        const deviceUuid = (st && st.deviceUuid) ? st.deviceUuid : 'Sin UUID';
+        setText('val-device', hasCredentials ? ('Enrolado (' + deviceUuid + ')') : 'No enrolado');
+
+        // READ_PHONE_STATE procede del permiso runtime real de Android (ContextCompat),
+        // nunca de hasCredentials ni de datos guardados en gateway_creds.enc.
+        const phoneGranted = (st && typeof st.readPhoneStateGranted === 'boolean') ? st.readPhoneStateGranted : null;
+        setText('val-phone-state', fmtPerm(phoneGranted));
+        setText('val-send-sms', fmtPerm((st && typeof st.sendSmsGranted === 'boolean') ? st.sendSmsGranted : null));
+
+        const apiBaseUrl = (st && st.apiBaseUrl) ? st.apiBaseUrl.trim() : '';
+        renderAutonomousStatus(st);
+
+        // A. SIM física detectada: lectura local, solo si el permiso está concedido.
+        if (phoneGranted === true && typeof plugin.inspectSimTelemetry === 'function') {
+          try {
+            const tel = await plugin.inspectSimTelemetry();
+            const subs = (tel && Array.isArray(tel.subscriptions)) ? tel.subscriptions : [];
+            if (subs.length === 0) {
+              setPhysicalUnavailable('No disponible: Android no reportó suscripciones SIM activas.');
+            } else {
+              const physical = subs.find(function (s) { return s && s.isEmbedded === false; }) || subs[0];
+              setText('val-phy-carrier', fmtVal(physical.carrier || physical.displayName));
+              setText('val-phy-card', (typeof physical.cardId === 'number' && physical.cardId >= 0) ? String(physical.cardId) : 'No disponible');
+              setText('val-phy-carrier-id', (typeof physical.carrierId === 'number' && physical.carrierId >= 0) ? String(physical.carrierId) : 'No disponible');
+              setText('val-phy-mcc-mnc', fmtVal(physical.mccMnc));
+              setText('val-phy-slot', (typeof physical.slotIndex === 'number' && physical.slotIndex >= 0) ? String(physical.slotIndex) : 'No disponible');
+              setText('val-phy-sub', (typeof physical.subId === 'number' && physical.subId >= 0) ? String(physical.subId) : 'No disponible');
+              setText('val-phy-type', physical.isEmbedded ? 'eSIM (integrada)' : 'Física');
+              setText('val-phy-note', physical.isEmbedded
+                ? 'La SIM reportada es una eSIM; no se utiliza como SIM Gateway física y no se sustituye por datos históricos.'
+                : 'Lectura local actual de Android (subId dinámico), sin conexión al servidor.');
+            }
+          } catch (err) {
+            setPhysicalUnavailable('No disponible: ' + ((err && err.code === 'PERMISSION_DENIED') ? 'permiso de lectura telefónica denegado.' : ((err && err.message) || 'error al leer la SIM.')));
+          }
+        } else if (phoneGranted === true) {
+          setPhysicalUnavailable('No disponible: lectura de telemetría no disponible en el plugin.');
+        } else {
+          setPhysicalUnavailable('No disponible: conceda el permiso de lectura telefónica para consultar la SIM física.');
+        }
+
+        // B + C. Identidad autorizada y conectividad: GET autenticado de solo lectura
+        // vía plugin nativo (el secreto nunca llega a JavaScript).
+        if (hasCredentials && window.GatewayQrEnroll && typeof window.GatewayQrEnroll.getAuthorizedSim === 'function') {
+          const authOut = await window.GatewayQrEnroll.getAuthorizedSim();
+          if (authOut && authOut.ok && authOut.data) {
+            const d = authOut.data;
+            setText('val-auth-validada', fmtBool(d.sim_validada));
+            setText('val-auth-mode', fmtVal(d.sim_identity_mode));
+            setText('val-auth-card', fmtVal(d.sim_card_id));
+            setText('val-auth-epoch', fmtVal(d.sim_identity_epoch));
+            setText('val-auth-reval', fmtBool(d.requires_revalidation));
+            setText('val-auth-estado', fmtVal(d.estado_dispositivo));
+            setText('val-auth-send', fmtBool(d.send_sms_concedido));
+            setText('val-auth-gen', fmtVal(d.auth_generation));
+            setText('val-auth-note', 'Datos actuales del servidor, obtenidos con una consulta GET autenticada de solo lectura.');
+          } else {
+            setAuthorizedUnavailable('No se pudo consultar la autorización del servidor.' + (authOut && authOut.code ? ' (' + authOut.code + ')' : ''));
+          }
+          renderConnectivity(authOut, apiBaseUrl);
+        } else if (!hasCredentials) {
+          setAuthorizedUnavailable('No se pudo consultar la autorización del servidor: dispositivo no enrolado localmente.');
+          renderConnectivity(null, apiBaseUrl);
+        } else {
+          setAuthorizedUnavailable('No se pudo consultar la autorización del servidor.');
+          renderConnectivity(null, apiBaseUrl);
+        }
+      }
+
+      if (btnPhoneStatePerm) {
+        btnPhoneStatePerm.addEventListener('click', async () => {
+          const out = await window.GatewayQrEnroll.requestReadPhoneState();
+          if (permStatusEl) {
+            permStatusEl.style.display = 'block';
+            permStatusEl.textContent = out.ok
+              ? (out.granted ? 'Permiso de lectura telefónica (READ_PHONE_STATE) concedido en Android.' : 'Permiso de lectura telefónica denegado por el usuario.')
+              : ('Error solicitando permiso de lectura telefónica (' + out.code + '): ' + out.message);
+          }
+          await loadReadOnlyStatus();
+        });
+      }
+
+      if (btnRefreshAuth) {
+        btnRefreshAuth.addEventListener('click', async () => {
+          statusEl.textContent = 'Consultando la identidad SIM autorizada en el servidor (GET de solo lectura)...';
+          await loadReadOnlyStatus();
+          statusEl.textContent = 'Consulta de estado actualizada. No se solicitan permisos automáticamente.';
+        });
+      }
+
+      if (btnPerm) {
+        btnPerm.addEventListener('click', async () => {
+          const out = await window.GatewayQrEnroll.requestSendSmsPermission();
+          if (permStatusEl) {
+            permStatusEl.style.display = 'block';
+            permStatusEl.textContent = out.ok
+              ? (out.granted ? 'Permiso SEND_SMS concedido en Android.' : 'Permiso SEND_SMS denegado por el usuario.')
+              : ('Error solicitando permiso (' + out.code + '): ' + out.message);
+          }
+          await loadReadOnlyStatus();
+        });
+      }
+
+      if (btnDispatch) {
+        btnDispatch.addEventListener('click', async () => {
+          const out = await window.GatewayQrEnroll.runDispatchCycle();
+          statusEl.textContent = out.ok
+            ? ('Ciclo: ' + out.code + ' — ' + out.message)
+            : ('Ciclo bloqueado/error (' + out.code + '): ' + out.message);
+        });
+      }
+
+      if (btnServiceToggle) {
+        btnServiceToggle.addEventListener('click', async () => {
+          if (permStatusEl) {
+            permStatusEl.style.display = 'block';
+          }
+          if (!autonomousEnabled) {
+            statusEl.textContent = 'Solicitando permiso de notificaciones para el servicio en primer plano...';
+            const notif = await window.GatewayQrEnroll.requestNotificationPermission();
+            if (permStatusEl) {
+              permStatusEl.textContent = notif.ok
+                ? (notif.granted ? 'Permiso de notificaciones concedido en Android.' : 'Permiso de notificaciones denegado; el servicio autónomo no se activó.')
+                : ('Error solicitando permiso de notificaciones (' + notif.code + '): ' + notif.message);
+            }
+            if (!notif.ok || !notif.granted) {
+              statusEl.textContent = 'Activa el permiso de notificaciones para activar el servicio autónomo.';
+              return;
+            }
+          }
+          statusEl.textContent = autonomousEnabled ? 'Apagando servicio autónomo...' : 'Activando servicio autónomo...';
+          const out = await window.GatewayQrEnroll.setAutonomousServiceEnabled(!autonomousEnabled);
+          if (!out.ok) {
+            statusEl.textContent = 'Servicio autónomo bloqueado/error (' + out.code + '): ' + out.message;
+            return;
+          }
+          statusEl.textContent = autonomousEnabled ? 'Servicio autónomo apagado.' : 'Servicio autónomo activado.';
+          await loadReadOnlyStatus();
+        });
+      }
+
+      loadReadOnlyStatus();
+    })();
+  </script>
+</body>
+</html>

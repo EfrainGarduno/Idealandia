@@ -25,7 +25,10 @@ const ROOT_FILES = [
     'universo_creativo.js',
     'audio-worklet-processor.js',
     'apk.css',
-    'apk.js'
+    'apk.js',
+    'gateway-enroll.html',
+    'gateway-enroll.js',
+    'gateway-sms.html'
 ];
 
 function ensureDir(dirPath) {

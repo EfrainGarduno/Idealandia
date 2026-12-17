@@ -2279,6 +2279,9 @@
                     <button type="button" class="admin-tab-btn admin-notif-subtab-btn" data-notiftab="admin-notif-auditoria">
                         <i class="fas fa-clipboard-list"></i> Pruebas y Auditoría
                     </button>
+                    <button type="button" class="admin-tab-btn admin-notif-subtab-btn" data-notiftab="admin-notif-gateway" id="admin-notif-btn-subtab-gateway" style="display: none;">
+                        <i class="fas fa-mobile-screen-button"></i> Gateway SMS
+                    </button>
                 </div>
 
                 <!-- Estado seguro de proveedores (solo banderas booleanas, sin secretos) -->
@@ -2463,6 +2466,106 @@
                                 </tr>
                             </thead>
                             <tbody id="admin-notif-historial-tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Sub-tab 5: Gateway SMS (Fase 3B.1) -->
+                <div id="admin-notif-gateway" class="admin-notif-content" style="display: none;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 10px;">
+                        <div>
+                            <h3 style="margin: 0; color: #1e293b;"><i class="fas fa-mobile-screen-button" style="color: #2563eb;"></i> Administración del Gateway SMS</h3>
+                            <p style="margin: 4px 0 0 0; color: #64748b; font-size: 0.9em;">Consulta dispositivos registrados, modo de identidad SIM (ICCID / CARD_ID / UNVERIFIED), estado de despacho, cola y auditoría.</p>
+                        </div>
+                        <div style="display: flex; gap: 8px; align-items: center;">
+                            <button type="button" id="admin-notif-btn-crear-gw-dispositivo" class="btn" style="background: #2563eb; border: 1px solid #1d4ed8; color: #ffffff; padding: 7px 14px; border-radius: 6px; font-weight: 600; cursor: pointer;">
+                                <i class="fas fa-plus"></i> Nuevo dispositivo
+                            </button>
+                            <button type="button" id="admin-notif-btn-refresh-gateway" class="btn" style="background: #f1f5f9; border: 1px solid #cbd5e1; color: #475569; padding: 7px 14px; border-radius: 6px; font-weight: 600; cursor: pointer;">
+                                <i class="fas fa-arrows-rotate"></i> Actualizar todo
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Dispositivos -->
+                    <h4 style="margin: 12px 0 8px 0; color: #1e293b;"><i class="fas fa-tablet-screen-button"></i> Dispositivos Gateway</h4>
+                    <div id="admin-notif-gw-enroll-payload-wrap" style="display: none; margin-bottom: 14px;">
+                        <label for="admin-notif-gw-enroll-payload" style="display: block; font-weight: 600; color: #1e293b; margin-bottom: 6px;">Payload QR de enrolamiento (el enrollment_token se muestra una sola vez)</label>
+                        <textarea id="admin-notif-gw-enroll-payload" readonly rows="3" style="width: 100%; box-sizing: border-box; padding: 8px; border-radius: 6px; border: 1px solid #cbd5e1; font-family: monospace; font-size: 0.82rem;"></textarea>
+                    </div>
+                    <div class="table-responsive" style="margin-bottom: 22px;">
+                        <table class="admin-table">
+                            <thead>
+                                <tr>
+                                    <th>ID / Dispositivo</th>
+                                    <th style="text-align: center;">Estado</th>
+                                    <th>Identidad SIM</th>
+                                    <th>Despacho / Heartbeat</th>
+                                    <th style="text-align: center;">Acciones</th>
+                                </tr>
+                            </thead>
+                            <tbody id="admin-notif-gw-dispositivos-tbody"></tbody>
+                        </table>
+                    </div>
+
+                    <!-- Cola SMS -->
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin: 16px 0 8px 0; flex-wrap: wrap; gap: 10px;">
+                        <h4 style="margin: 0; color: #1e293b;"><i class="fas fa-list-check"></i> Cola de Mensajes SMS</h4>
+                        <div style="display: flex; gap: 8px; align-items: center;">
+                            <select id="admin-notif-gw-cola-estado" style="padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1;">
+                                <option value="">Todos los estados</option>
+                                <option value="PENDIENTE">PENDIENTE</option>
+                                <option value="RECIBIDO">RECIBIDO</option>
+                                <option value="EN_PROCESO">EN_PROCESO</option>
+                                <option value="ENVIADO">ENVIADO</option>
+                                <option value="ENTREGADO">ENTREGADO</option>
+                                <option value="UNCERTAIN_DISPATCH">UNCERTAIN_DISPATCH</option>
+                                <option value="ERROR">ERROR</option>
+                                <option value="EXPIRADO">EXPIRADO</option>
+                                <option value="CANCELADO">CANCELADO</option>
+                            </select>
+                            <button type="button" id="admin-notif-btn-refresh-gw-cola" class="btn" style="background: #f1f5f9; border: 1px solid #cbd5e1; color: #475569; padding: 6px 12px; border-radius: 6px; font-weight: 600; cursor: pointer;">
+                                <i class="fas fa-arrows-rotate"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="table-responsive" style="margin-bottom: 22px;">
+                        <table class="admin-table">
+                            <thead>
+                                <tr>
+                                    <th>Fecha / Hora</th>
+                                    <th>UUID / Destino</th>
+                                    <th style="text-align: center;">Estado</th>
+                                    <th>Dispositivo / Época</th>
+                                    <th style="text-align: center;">Intentos</th>
+                                    <th>Error / Detalle</th>
+                                    <th style="text-align: center;">Acciones</th>
+                                </tr>
+                            </thead>
+                            <tbody id="admin-notif-gw-cola-tbody"></tbody>
+                        </table>
+                    </div>
+
+                    <!-- Auditoría Gateway -->
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin: 16px 0 8px 0; flex-wrap: wrap; gap: 10px;">
+                        <h4 style="margin: 0; color: #1e293b;"><i class="fas fa-shield-halved"></i> Auditoría del Gateway SMS</h4>
+                        <button type="button" id="admin-notif-btn-refresh-gw-auditoria" class="btn" style="background: #f1f5f9; border: 1px solid #cbd5e1; color: #475569; padding: 6px 12px; border-radius: 6px; font-weight: 600; cursor: pointer;">
+                            <i class="fas fa-arrows-rotate"></i> Actualizar auditoría
+                        </button>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="admin-table">
+                            <thead>
+                                <tr>
+                                    <th>Fecha / Hora</th>
+                                    <th>Evento</th>
+                                    <th>Actor</th>
+                                    <th>Dispositivo / Cola</th>
+                                    <th>IP</th>
+                                    <th>Detalle</th>
+                                </tr>
+                            </thead>
+                            <tbody id="admin-notif-gw-auditoria-tbody"></tbody>
                         </table>
                     </div>
                 </div>
@@ -4409,6 +4512,63 @@
             });
         };
 
+        window.showPrompt = function(message, options = {}) {
+            return new Promise((resolve) => {
+                const overlay = document.getElementById('custom-modal');
+                const textElement = document.getElementById('custom-modal-message');
+                const buttonsContainer = document.getElementById('custom-modal-buttons');
+
+                if (!overlay || !textElement || !buttonsContainer) {
+                    return resolve(null);
+                }
+
+                overlay.style.removeProperty('display');
+
+                const safeEscape = (str) => String(str || '').replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
+                let html = '';
+                if (options.title) {
+                    html += `<div style="font-size: 1.15rem; font-weight: 700; color: #1e293b; margin-bottom: 10px; display: flex; align-items: center; gap: 8px;"><i class="fa-solid fa-circle-question" style="color: #4f46e5;"></i><span>${safeEscape(options.title)}</span></div>`;
+                }
+                if (options.input) {
+                    const placeholder = options.input.placeholder || '';
+                    const required = options.input.required !== false;
+                    const minHeight = options.input.minHeight || 140;
+                    html += `<div style="margin-bottom: 16px;">
+                                <label style="display: block; font-size: 0.95rem; color: #334155; margin-bottom: 4px;">${safeEscape(message)}</label>
+                                <textarea ${required ? 'required' : ''} style="width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #d1d5db; border-radius: 4px; min-height: ${minHeight}px; font-family: inherit;">${placeholder}</textarea>
+                              </div>`;
+                } else {
+                    html += `<div style="font-size: 0.95rem; color: #334155; line-height: 1.45;">${safeEscape(message)}</div>`;
+                }
+
+                textElement.innerHTML = html;
+                buttonsContainer.innerHTML = '';
+
+                const cancelBtn = document.createElement('button');
+                cancelBtn.className = 'custom-modal-btn secondary';
+                cancelBtn.textContent = options.cancelText || 'Cancelar';
+                cancelBtn.onclick = () => {
+                    overlay.classList.remove('active');
+                    overlay.style.removeProperty('display');
+                    resolve(null);
+                };
+
+                const confirmBtn = document.createElement('button');
+                confirmBtn.className = options.confirmClass || 'custom-modal-btn primary';
+                confirmBtn.textContent = options.confirmText || 'Aceptar';
+                confirmBtn.onclick = () => {
+                    const textarea = textElement.querySelector('textarea');
+                    const value = textarea ? textarea.value : '';
+                    overlay.classList.remove('active');
+                    overlay.style.removeProperty('display');
+                    resolve(value);
+                };
+
+                buttonsContainer.appendChild(cancelBtn);
+                buttonsContainer.appendChild(confirmBtn);
+                overlay.classList.add('active');
+            });
+        };
 
             async function loadFooterInfo() {
                 try {

@@ -1,5 +1,12 @@
 node_modules/
 .env
+.env.dev
+.env.dev.local
+dev-certs/
+gateway-dev-certs/
+*.key.pem
+*.key
+android/app/src/debug/res/raw/dev_ca.pem
 visitas.json
 *.tmp*
 test/fixtures/
