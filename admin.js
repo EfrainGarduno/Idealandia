@@ -7643,7 +7643,7 @@ async function loadGatewayDispositivos() {
         initNotifTableBulkDelete({
             tableSelector: '#admin-notif-gw-dispositivos-tbody',
             toolbarId: 'notif-gw-dispositivos-bulk-toolbar',
-            rows,
+            rows: list,
             getId: d => Number(d.id),
             isDeletable: d => d.estado !== 'ACTIVO',
             getProtectedReason: () => 'Dispositivo ACTIVO o con historial operativo protegido.',
