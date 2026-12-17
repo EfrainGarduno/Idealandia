@@ -25,6 +25,42 @@ const {
 
 const VALID_CANALES = Object.freeze(['whatsapp', 'sms', 'email']);
 
+function toUtcIsoStringLocal(val) {
+    if (val === null || val === undefined || val === '') return null;
+    if (val instanceof Date) {
+        return Number.isNaN(val.getTime()) ? null : val.toISOString();
+    }
+    const raw = String(val).trim();
+    if (!raw) return null;
+    if (/^\d{4}-\d{2}-\d{2}\s\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(raw)) {
+        const parsed = new Date(`${raw.replace(' ', 'T')}Z`);
+        return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+    }
+    const parsed = new Date(raw);
+    return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
+
+function sessionTsToUtcIsoLocal(val, dbTimezone = (process.env.DB_TIMEZONE || '-06:00')) {
+    if (val === null || val === undefined || val === '') return null;
+    if (val instanceof Date) {
+        return Number.isNaN(val.getTime()) ? null : val.toISOString();
+    }
+    const raw = String(val).trim();
+    if (!raw) return null;
+    if (/^\d{4}-\d{2}-\d{2}\s\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(raw)) {
+        const tzRaw = String(dbTimezone || '-06:00').trim();
+        let suffix = '-06:00';
+        if (/^(Z|UTC|\+00:00|-00:00)$/i.test(tzRaw)) {
+            suffix = 'Z';
+        } else if (/^[+-]\d{2}:\d{2}$/.test(tzRaw)) {
+            suffix = tzRaw;
+        }
+        const parsed = new Date(`${raw.replace(' ', 'T')}${suffix}`);
+        return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+    }
+    return toUtcIsoStringLocal(raw);
+}
+
 const INITIAL_EVENTOS_CATALOGO = Object.freeze([
     {
         codigo: 'usuario_registrado',
@@ -365,10 +401,11 @@ function createNotificacionesService({
     }
 
     async function registrarHistorial(entry) {
-        if (!pool || typeof pool.execute !== 'function') return null;
+        const runner = entry.conn || pool;
+        if (!runner || typeof runner.execute !== 'function') return null;
         try {
             const payloadJson = entry.payloadContexto ? JSON.stringify(buildSafeContextSummary(entry.payloadContexto)) : null;
-            const [result] = await pool.execute(
+            const [result] = await runner.execute(
                 `INSERT INTO notificaciones_historial (
                     evento_id, evento_codigo, canal, destinatario_id, destinatario_nombre,
                     destinatario_destino, es_prueba, estado, proveedor, provider_message_id,
@@ -397,6 +434,9 @@ function createNotificacionesService({
             );
             return result && result.insertId ? result.insertId : null;
         } catch (err) {
+            if (entry.throwOnError) {
+                throw err;
+            }
             console.error('[Notificaciones] Error registrando historial:', err.message);
             return null;
         }
@@ -425,12 +465,113 @@ function createNotificacionesService({
         return rows;
     }
 
-    async function enviarPorCanal({ canal, destino, destinatarioId = null, destinatarioNombre = null, plantilla, context, eventoId = null, eventoCodigo = 'manual', esPrueba = false, usuarioDisparadorId = null }) {
+    async function enviarPorCanal({ canal, destino, destinatarioId = null, destinatarioNombre = null, plantilla, context, eventoId = null, eventoCodigo = 'manual', esPrueba = false, usuarioDisparadorId = null, idempotencyKey = null }) {
         let sendResult;
         let asuntoRenderizado = null;
         let mensajeTexto = '';
 
-        if (canal === 'email') {
+        if (canal === 'sms') {
+            mensajeTexto = renderTemplate((plantilla && plantilla.cuerpo) || '', context, {
+                escapeHtmlValues: false,
+                stripNewlines: true
+            });
+            const smsStatus = providers && providers.sms && typeof providers.sms.getStatus === 'function'
+                ? providers.sms.getStatus()
+                : null;
+            const useAtomicGateway = Boolean(
+                smsStatus && smsStatus.enabled && smsStatus.configured && smsStatus.providerKey === 'android_gateway'
+            );
+
+            if (useAtomicGateway) {
+                return runWithConnection(async (conn) => {
+                    const preHistorialId = await registrarHistorial({
+                        conn,
+                        throwOnError: true,
+                        eventoId,
+                        eventoCodigo,
+                        canal,
+                        destinatarioId,
+                        destinatarioNombre,
+                        destinatarioDestino: destino,
+                        esPrueba,
+                        estado: 'PENDIENTE',
+                        proveedor: smsStatus.provider,
+                        providerMessageId: null,
+                        asuntoRenderizado: null,
+                        mensajeResumen: mensajeTexto,
+                        errorCode: null,
+                        detalleRespuesta: 'Encolando solicitud en Gateway SMS Android (PENDIENTE).',
+                        payloadContexto: context,
+                        usuarioDisparadorId,
+                        duracionMs: null
+                    });
+
+                    const res = await providers.sms.send({
+                        to: destino,
+                        body: mensajeTexto,
+                        metadata: {
+                            eventoCodigo,
+                            esPrueba,
+                            historialId: preHistorialId,
+                            idempotencyKey: idempotencyKey || null,
+                            conn
+                        }
+                    });
+
+                    let finalEstado = res.pending
+                        ? 'PENDIENTE'
+                        : (res.ok ? 'ENVIADO' : (res.omitted ? 'OMITIDO' : 'ERROR'));
+                    let finalErrorCode = res.errorCode || null;
+                    if (res.deduplicated) {
+                        finalEstado = 'OMITIDO';
+                        finalErrorCode = 'SMS_IDEMPOTENCY_DEDUPLICATED';
+                    }
+
+                    if (preHistorialId) {
+                        await conn.execute(
+                            `UPDATE notificaciones_historial
+                             SET estado = ?,
+                                 provider_message_id = ?,
+                                 error_codigo = ?,
+                                 detalle_respuesta = ?,
+                                 duracion_ms = ?
+                             WHERE id = ?`,
+                            [
+                                finalEstado,
+                                res.messageId || null,
+                                finalErrorCode,
+                                sanitizeProviderDetail(res.detail, env),
+                                Number.isFinite(res.duracionMs) ? res.duracionMs : null,
+                                preHistorialId
+                            ]
+                        );
+                    }
+
+                    return {
+                        canal,
+                        destinatarioId,
+                        destinatarioNombre,
+                        destino,
+                        estado: finalEstado,
+                        ok: Boolean(res.ok),
+                        pending: res.deduplicated ? false : Boolean(res.pending),
+                        omitted: res.deduplicated ? true : Boolean(res.omitted),
+                        deduplicated: Boolean(res.deduplicated),
+                        proveedor: res.provider,
+                        messageId: res.messageId || null,
+                        errorCode: finalErrorCode,
+                        detail: res.detail || null,
+                        historialId: preHistorialId
+                    };
+                });
+            }
+
+            sendResult = await providers.sms.send({
+                to: destino,
+                body: mensajeTexto,
+                metadata: { eventoCodigo, esPrueba, idempotencyKey: idempotencyKey || null }
+            });
+        } else if (canal === 'email') {
             const rendered = renderEmailFromTemplate(plantilla, context);
             asuntoRenderizado = rendered.subject;
             mensajeTexto = rendered.text;
@@ -450,21 +591,13 @@ function createNotificacionesService({
                 templateLang: (plantilla && plantilla.whatsapp_template_lang) || 'es_MX',
                 templateParams
             });
-        } else if (canal === 'sms') {
-            mensajeTexto = renderTemplate((plantilla && plantilla.cuerpo) || '', context, {
-                escapeHtmlValues: false,
-                stripNewlines: true
-            });
-            sendResult = await providers.sms.send({
-                to: destino,
-                body: mensajeTexto,
-                metadata: { eventoCodigo, esPrueba }
-            });
         } else {
             throw new Error(`Canal no soportado: ${canal}`);
         }
 
-        const estado = sendResult.ok ? 'ENVIADO' : (sendResult.omitted ? 'OMITIDO' : 'ERROR');
+        const estado = sendResult.pending
+            ? 'PENDIENTE'
+            : (sendResult.ok ? 'ENVIADO' : (sendResult.omitted ? 'OMITIDO' : 'ERROR'));
         const historialId = await registrarHistorial({
             eventoId,
             eventoCodigo,
@@ -485,6 +618,14 @@ function createNotificacionesService({
             duracionMs: sendResult.duracionMs
         });
 
+        if (sendResult.pending && historialId && typeof sendResult.onHistorialRecorded === 'function') {
+            try {
+                await sendResult.onHistorialRecorded(historialId);
+            } catch (linkErr) {
+                console.error('[Notificaciones] Error vinculando historial con cola Gateway:', linkErr.message);
+            }
+        }
+
         return {
             canal,
             destinatarioId,
@@ -492,6 +633,7 @@ function createNotificacionesService({
             destino,
             estado,
             ok: Boolean(sendResult.ok),
+            pending: Boolean(sendResult.pending),
             omitted: Boolean(sendResult.omitted),
             proveedor: sendResult.provider,
             messageId: sendResult.messageId || null,
@@ -601,6 +743,14 @@ function createNotificacionesService({
                 }
 
                 for (const dest of destinatarios) {
+                    let itemIdempotencyKey = null;
+                    if (meta.idempotencyPrefix) {
+                        itemIdempotencyKey = `${meta.idempotencyPrefix}:${canal}:${dest.id || dest.destino}`;
+                    } else if (meta.idempotencyKey) {
+                        itemIdempotencyKey = destinatarios.length > 1
+                            ? `${meta.idempotencyKey}:${dest.id || dest.destino}`
+                            : String(meta.idempotencyKey);
+                    }
                     deliveryPromises.push(
                         enviarPorCanal({
                             canal,
@@ -612,7 +762,8 @@ function createNotificacionesService({
                             eventoId: evento.id,
                             eventoCodigo: evento.codigo,
                             esPrueba: false,
-                            usuarioDisparadorId: meta.usuarioId || null
+                            usuarioDisparadorId: meta.usuarioId || null,
+                            idempotencyKey: itemIdempotencyKey
                         })
                     );
                 }
@@ -646,7 +797,7 @@ function createNotificacionesService({
     /**
      * Envía una notificación de prueba controlada por canal y registra `es_prueba = 1` en auditoría.
      */
-    async function enviarPrueba({ canal, destinatarioId = null, destino = null, nombreEtiqueta = 'Prueba manual', eventoCodigo = null, payloadDemo = {}, usuarioId = null }) {
+    async function enviarPrueba({ canal, destinatarioId = null, destino = null, nombreEtiqueta = 'Prueba manual', eventoCodigo = null, payloadDemo = {}, usuarioId = null, idempotencyKey = null }) {
         const cleanCanal = String(canal || '').trim().toLowerCase();
         if (!VALID_CANALES.includes(cleanCanal)) {
             throw new Error(`Canal inválido: ${canal}`);
@@ -729,7 +880,8 @@ function createNotificacionesService({
             eventoId,
             eventoCodigo: resolvedEventoCodigo,
             esPrueba: true,
-            usuarioDisparadorId: usuarioId
+            usuarioDisparadorId: usuarioId,
+            idempotencyKey: idempotencyKey || null
         });
     }
 
@@ -1248,7 +1400,7 @@ function createNotificacionesService({
             whereSql += ' AND canal = ?';
             params.push(String(canal).toLowerCase());
         }
-        if (estado && ['PENDIENTE', 'ENVIADO', 'ERROR', 'OMITIDO'].includes(String(estado).toUpperCase())) {
+        if (estado && ['PENDIENTE', 'RECIBIDO', 'EN_PROCESO', 'ENVIADO', 'ENTREGADO', 'ERROR', 'OMITIDO'].includes(String(estado).toUpperCase())) {
             whereSql += ' AND estado = ?';
             params.push(String(estado).toUpperCase());
         }
@@ -1272,22 +1424,58 @@ function createNotificacionesService({
             `SELECT COUNT(*) AS total FROM notificaciones_historial${whereSql}`,
             params
         );
-        const [rows] = await pool.execute(
-            `SELECT id, evento_id, evento_codigo, canal, destinatario_id, destinatario_nombre,
-                    destinatario_destino, es_prueba, estado, proveedor, provider_message_id,
-                    asunto_renderizado, mensaje_resumen, error_codigo, detalle_respuesta,
-                    usuario_disparador_id, duracion_ms, created_at
-             FROM notificaciones_historial${whereSql}
-             ORDER BY created_at DESC, id DESC
-             LIMIT ${safeLimit} OFFSET ${safeOffset}`,
-            params
-        );
+        let rows;
+        try {
+            const [resRows] = await pool.execute(
+                `SELECT id, evento_id, evento_codigo, canal, destinatario_id, destinatario_nombre,
+                        destinatario_destino, es_prueba, estado, proveedor, provider_message_id,
+                        asunto_renderizado, mensaje_resumen, error_codigo, detalle_respuesta,
+                        usuario_disparador_id, duracion_ms, entregado_at, created_at,
+                        CONVERT_TZ(created_at, @@session.time_zone, '+00:00') AS created_at_utc
+                 FROM notificaciones_historial${whereSql}
+                 ORDER BY created_at DESC, id DESC
+                 LIMIT ${safeLimit} OFFSET ${safeOffset}`,
+                params
+            );
+            rows = resRows;
+        } catch (err) {
+            if (err && (err.code === 'ER_BAD_FIELD_ERROR' || /Unknown column/i.test(err.message || ''))) {
+                const [fallbackRows] = await pool.execute(
+                    `SELECT id, evento_id, evento_codigo, canal, destinatario_id, destinatario_nombre,
+                            destinatario_destino, es_prueba, estado, proveedor, provider_message_id,
+                            asunto_renderizado, mensaje_resumen, error_codigo, detalle_respuesta,
+                            usuario_disparador_id, duracion_ms, created_at,
+                            CONVERT_TZ(created_at, @@session.time_zone, '+00:00') AS created_at_utc
+                     FROM notificaciones_historial${whereSql}
+                     ORDER BY created_at DESC, id DESC
+                     LIMIT ${safeLimit} OFFSET ${safeOffset}`,
+                    params
+                );
+                rows = fallbackRows;
+            } else {
+                throw err;
+            }
+        }
+
+        const registros = (rows || []).map((r) => {
+            const createdAtUtc = r.created_at_utc
+                ? toUtcIsoStringLocal(r.created_at_utc)
+                : sessionTsToUtcIsoLocal(r.created_at);
+            const entregadoAtUtc = toUtcIsoStringLocal(r.entregado_at);
+            return {
+                ...r,
+                entregado_at: entregadoAtUtc,
+                entregado_at_utc: entregadoAtUtc,
+                created_at_utc: createdAtUtc
+            };
+        });
 
         return {
             total: countRow ? Number(countRow.total) : 0,
             limit: safeLimit,
             offset: safeOffset,
-            registros: rows || []
+            server_time_utc: new Date().toISOString(),
+            registros
         };
     }
 

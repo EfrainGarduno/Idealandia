@@ -200,7 +200,8 @@ const ADMIN_PERMISOS = [
     'asociados.read', 'asociados.autorizar', 'asociados.rechazar', 'asociados.pedir_informacion',
     'finanzas.read', 'finanzas.create', 'finanzas.update', 'finanzas.delete',
     'contexto.read', 'contexto.create', 'contexto.update', 'contexto.delete',
-    'notificaciones.read', 'notificaciones.update', 'notificaciones.test', 'notificaciones.logs'
+    'notificaciones.read', 'notificaciones.update', 'notificaciones.test', 'notificaciones.logs',
+    'notificaciones.gateway.read', 'notificaciones.gateway.manage'
 ];
 
 const FUNCIONALIDAD_PERMISOS_MAPPING = {
@@ -405,15 +406,29 @@ async function ensureAccesoPermisosTable(connOrPool) {
     const runner = connOrPool || pool;
     try {
         if (runner && typeof runner.query === 'function') {
+            const [existingTables] = await runner.query(
+                `SELECT COUNT(*) AS n FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'acceso_permisos'`
+            );
+            if (Number(existingTables[0].n) > 0) {
+                // C-P2-1 (RBAC-0D): la tabla ya existe (bootstrap 000); no
+                // emitir DDL dentro de transacciones ajenas del llamador.
+                accesoPermisosTableReady = true;
+                return;
+            }
+            // C-P2-1 (RBAC-0D): DDL alineado al diseno P2 (BIGINT UNSIGNED + FK CASCADE).
+            // En instalaciones correctas manda el bootstrap (migrations/000); este
+            // CREATE solo cubre arranques sin bootstrap cuando las tablas padre existen.
             await runner.query(`
                 CREATE TABLE IF NOT EXISTS acceso_permisos (
                     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-                    acceso_id INT NOT NULL,
-                    permiso_id INT NOT NULL,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    acceso_id BIGINT UNSIGNED NOT NULL,
+                    permiso_id BIGINT UNSIGNED NOT NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     UNIQUE KEY uq_acceso_permiso (acceso_id, permiso_id),
-                    KEY idx_acceso_permisos_permiso (permiso_id)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+                    KEY idx_acceso_permisos_permiso (permiso_id),
+                    CONSTRAINT fk_acceso_permisos_acceso FOREIGN KEY (acceso_id) REFERENCES usuario_funcionalidades (id) ON DELETE CASCADE ON UPDATE CASCADE,
+                    CONSTRAINT fk_acceso_permisos_permiso FOREIGN KEY (permiso_id) REFERENCES permisos (id) ON DELETE CASCADE ON UPDATE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
             `);
             accesoPermisosTableReady = true;
         }
@@ -576,11 +591,18 @@ async function ensurePensionesIndicadoresTables(connOrPool) {
             } catch (cErr) {}
 
             try {
+                // C-P5-1 (RBAC-0D): resolver la funcionalidad por codigo, nunca
+                // por ID fijo (el antiguo SELECT 8 enlazaba contra quien fuese id=8).
                 await runner.query(`
                     INSERT IGNORE INTO funcionalidad_permisos (funcionalidad_id, permiso_id)
-                    SELECT 8, id FROM permisos WHERE codigo IN ('asesoria_pensiones.read', 'asesoria_pensiones.update')
+                    SELECT f.id, p.id
+                    FROM funcionalidades f
+                    JOIN permisos p ON p.codigo IN ('asesoria_pensiones.read', 'asesoria_pensiones.update')
+                    WHERE f.codigo = 'asesoria_pensiones'
                 `);
-            } catch (fpErr) {}
+            } catch (fpErr) {
+                console.warn('Note: funcionalidad_permisos asesoria_pensiones link:', fpErr.message);
+            }
 
             pensionesIndicadoresTableReady = true;
         }
@@ -2156,7 +2178,10 @@ app.post('/api/register', async (req, res) => {
                         descripcion: cleanDescripcion,
                         fecha: new Date().toLocaleString('es-MX')
                     },
-                    { usuarioId: newUserId }
+                    {
+                        usuarioId: newUserId,
+                        idempotencyPrefix: `biz:asociado_solicitud_nueva:sol:${newSolId}`
+                    }
                 )
             );
 
@@ -2192,7 +2217,10 @@ app.post('/api/register', async (req, res) => {
                                 telefono: formattedTelefono,
                                 fecha: new Date().toLocaleString('es-MX')
                             },
-                            { usuarioId: newUserId }
+                            {
+                                usuarioId: newUserId,
+                                idempotencyPrefix: `biz:usuario_registrado:user:${newUserId}`
+                            }
                         )
                     ).catch((notifErr) => {
                         console.error('Error asíncrono en notificación usuario_registrado:', notifErr && notifErr.message ? notifErr.message : notifErr);
@@ -2777,6 +2805,16 @@ app.post('/api/contacto', async (req, res) => {
         // Desacoplado y protegido: no reemplaza los correos de Contacto ni falla la petición si falla el motor/proveedor.
         try {
             if (typeof notificacionesService !== 'undefined' && notificacionesService && typeof notificacionesService.emitirEvento === 'function') {
+                const rawHeaderContactoIdem = req.headers && (req.headers['x-idempotency-key'] || req.headers['idempotency-key']);
+                const validHeaderContactoIdem = typeof rawHeaderContactoIdem === 'string'
+                    && /^[A-Za-z0-9_-]{8,64}$/.test(rawHeaderContactoIdem.trim())
+                    ? rawHeaderContactoIdem.trim()
+                    : null;
+                const payloadSinBucket = `${String(correo).trim().toLowerCase()}|${String(nombre).trim()}|${telefono ? String(telefono).trim() : ''}|${String(mensaje).trim()}`;
+                const contactoBucket = Math.floor(Date.now() / (5 * 60 * 1000));
+                const contactoIdemPrefix = validHeaderContactoIdem
+                    ? `biz:contacto_recibido:hdr:${crypto.createHash('sha256').update(`${validHeaderContactoIdem}|${payloadSinBucket}`, 'utf8').digest('hex').slice(0, 32)}`
+                    : `biz:contacto_recibido:bkt:${crypto.createHash('sha256').update(`${payloadSinBucket}|${contactoBucket}`, 'utf8').digest('hex').slice(0, 24)}`;
                 Promise.resolve(
                     notificacionesService.emitirEvento(
                         'contacto_recibido',
@@ -2786,7 +2824,8 @@ app.post('/api/contacto', async (req, res) => {
                             telefono: telefono ? String(telefono).trim() : 'No proporcionado',
                             mensaje: String(mensaje).trim(),
                             fecha: new Date().toLocaleString('es-MX')
-                        }
+                        },
+                        { idempotencyPrefix: contactoIdemPrefix }
                     )
                 ).catch((notifErr) => {
                     console.error('Error asíncrono en notificación contacto_recibido:', notifErr && notifErr.message ? notifErr.message : notifErr);
@@ -3492,6 +3531,26 @@ app.post('/api/admin/accesos', requireFunctionality('admin'), requirePermission(
              }
         }
 
+        // C-P2-2 (RBAC-0D): validar existencia de los permisos ANTES de la
+        // transaccion; con FK el permiso inexistente dejaria de ser huerfano
+        // silencioso para convertirse en error 500 transaccional.
+        if (Array.isArray(permisos) && permisos.length > 0) {
+            const requestedPermIds = permisos
+                .map(p => typeof p === 'object' ? parseInt(p.id) : parseInt(p))
+                .filter(p => !isNaN(p) && p > 0);
+            if (requestedPermIds.length > 0) {
+                const [foundPerms] = await pool.query(
+                    `SELECT id FROM permisos WHERE id IN (${requestedPermIds.map(() => '?').join(',')})`,
+                    requestedPermIds
+                );
+                const foundIds = new Set(foundPerms.map(r => Number(r.id)));
+                const invalidPermIds = requestedPermIds.filter(id => !foundIds.has(id));
+                if (invalidPermIds.length > 0) {
+                    return res.status(400).json({ error: `Permisos inexistentes: ${invalidPermIds.join(', ')}.` });
+                }
+            }
+        }
+
         const asignado_por = req.userId || null;
         const connection = await pool.getConnection();
 
@@ -3575,6 +3634,24 @@ app.put('/api/admin/accesos/:id', requireFunctionality('admin'), requirePermissi
             return res.status(400).json({ error: 'No se puede editar un acceso con estatus revocado.' });
         }
 
+        // C-P2-2 (RBAC-0D): validar existencia de permisos antes de transaccionar.
+        if (Array.isArray(permisos) && permisos.length > 0) {
+            const requestedPermIds = permisos
+                .map(p => typeof p === 'object' ? parseInt(p.id) : parseInt(p))
+                .filter(p => !isNaN(p) && p > 0);
+            if (requestedPermIds.length > 0) {
+                const [foundPerms] = await pool.query(
+                    `SELECT id FROM permisos WHERE id IN (${requestedPermIds.map(() => '?').join(',')})`,
+                    requestedPermIds
+                );
+                const foundIds = new Set(foundPerms.map(r => Number(r.id)));
+                const invalidPermIds = requestedPermIds.filter(id => !foundIds.has(id));
+                if (invalidPermIds.length > 0) {
+                    return res.status(400).json({ error: `Permisos inexistentes: ${invalidPermIds.join(', ')}.` });
+                }
+            }
+        }
+
         const formattedInicio = tipo_acceso === 'temporal' ? formatMySqlDateTime(fecha_inicio) : null;
         const formattedFin = tipo_acceso === 'temporal' ? formatMySqlDateTime(fecha_fin) : null;
 
@@ -3655,8 +3732,13 @@ app.delete('/api/admin/accesos/:id', requireFunctionality('admin'), requirePermi
         }
 
         try {
+            // C-P2-3 (RBAC-0D): con FK CASCADE (P2) este DELETE es redundante
+            // pero inocuo; se conserva para instalaciones heredadas sin FK y
+            // ya no se traga el error en silencio.
             await pool.execute('DELETE FROM acceso_permisos WHERE acceso_id = ?', [id]);
-        } catch (pErr) {}
+        } catch (pErr) {
+            console.warn('Note: acceso_permisos cleanup before acceso delete:', pErr.message);
+        }
         await pool.execute('DELETE FROM usuario_funcionalidades WHERE id = ?', [id]);
         res.status(200).json({ message: 'Acceso temporal eliminado exitosamente.' });
     } catch (error) {
@@ -4806,7 +4888,10 @@ app.post('/api/admin/asociados/:id/autorizar', requireFunctionality('admin'), re
                     revisor: revisorNombre,
                     fecha: new Date().toLocaleString('es-MX')
                 },
-                { usuarioId: adminId }
+                {
+                    usuarioId: adminId,
+                    idempotencyPrefix: `biz:asociado_autorizado:sol:${sol.id}`
+                }
             )
         );
 
@@ -4908,7 +4993,10 @@ app.post('/api/admin/asociados/:id/rechazar', requireFunctionality('admin'), req
                     revisor: revisorNombre,
                     fecha: new Date().toLocaleString('es-MX')
                 },
-                { usuarioId: adminId }
+                {
+                    usuarioId: adminId,
+                    idempotencyPrefix: `biz:asociado_rechazado:sol:${sol.id}`
+                }
             )
         );
 
@@ -4977,7 +5065,7 @@ app.post('/api/admin/asociados/:id/mas-informacion', requireFunctionality('admin
         `, [id, tokenHash]);
 
         // 4. Registrar en historial
-        await connection.execute(`
+        const [histInsertResult] = await connection.execute(`
             INSERT INTO historial_solicitudes_asociado (solicitud_id, estatus_anterior, estatus_nuevo, usuario_id, observaciones)
             VALUES (?, ?, 'mas_informacion', ?, ?)
         `, [id, sol.estatus, adminId, cleanObs]);
@@ -5003,6 +5091,11 @@ app.post('/api/admin/asociados/:id/mas-informacion', requireFunctionality('admin
 
         // Fase 3C: Notificación administrativa adicional (sin exponer token de portal 7 días)
         const revisorNombre = await obtenerNombreRevisorNotificacion(adminId);
+        const masInfoObsHash = crypto.createHash('sha256').update(String(cleanObs || ''), 'utf8').digest('hex').slice(0, 16);
+        const masInfoHistId = histInsertResult && histInsertResult.insertId ? Number(histInsertResult.insertId) : 0;
+        const masInfoIdemPrefix = masInfoHistId > 0
+            ? `biz:asociado_mas_info:hist:${masInfoHistId}`
+            : `biz:asociado_mas_info:sol:${sol.id}:${masInfoObsHash}`;
         ejecutarNotificacionDesacoplada('asociado_mas_informacion', () =>
             notificacionesService.emitirEvento(
                 'asociado_mas_informacion',
@@ -5014,7 +5107,10 @@ app.post('/api/admin/asociados/:id/mas-informacion', requireFunctionality('admin
                     revisor: revisorNombre,
                     fecha: new Date().toLocaleString('es-MX')
                 },
-                { usuarioId: adminId }
+                {
+                    usuarioId: adminId,
+                    idempotencyPrefix: masInfoIdemPrefix
+                }
             )
         );
 
@@ -7919,22 +8015,35 @@ app.post('/api/ideas/:id/motores/:motor', requireFunctionality('ideas'), require
     }
 });
 
-// Sistema de Notificaciones Multicanal — Consola Administrativa (Fase 2)
-// NOTA: Eventos reales aún no conectados en esta fase.
+// Sistema de Notificaciones Multicanal — Consola Administrativa (Fase 2) y Gateway SMS (Fase 3A)
 const { createNotificacionesService } = require('./notificacionesService');
 const { registerNotificacionesRoutes } = require('./notificacionesRoutes');
+const { createAndroidGatewaySmsAdapter } = require('./notificacionesProviders');
+const { createSmsGatewayService } = require('./smsGatewayService');
+const { registerSmsGatewayRoutes } = require('./smsGatewayRoutes');
 
 const notificacionesService = createNotificacionesService({
     pool,
     getMailTransporter: () => mailTransporter
 });
+const smsGatewayService = createSmsGatewayService({ pool });
+notificacionesService.providers.sms.registerAdapter(
+    'android_gateway',
+    createAndroidGatewaySmsAdapter(smsGatewayService)
+);
+
 registerNotificacionesRoutes(app, {
     notificacionesService,
     requireFunctionality,
     requirePermission
 });
+registerSmsGatewayRoutes(app, {
+    smsGatewayService,
+    requireFunctionality,
+    requirePermission
+});
 
-app.listen(port, () => { console.log(`Server listening on port ${port}`); });
+app.listen(port, '127.0.0.1', () => { console.log(`Server listening on port ${port}`); });
 
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
@@ -7967,7 +8076,8 @@ if (typeof module !== 'undefined' && module.exports) {
         IDEAS_MODALIDADES_CATALOGO,
         IDEAS_ESTADOS_CATALOGO,
         getAuthorizedIdeaContext,
-        notificacionesService
+        notificacionesService,
+        smsGatewayService
     };
 }
 

@@ -18,6 +18,27 @@
         );
     }
 
+    function ensureGatewayMenuItems() {
+        const menuList = document.getElementById('dynamic-menu-list');
+        if (!menuList) return;
+
+        const gatewayItems = [
+            { id: 'apk-gateway-enroll-item', href: 'gateway-enroll.html', label: 'Enrolar Gateway', icon: 'fa-qrcode' },
+            { id: 'apk-gateway-sms-item', href: 'gateway-sms.html', label: 'Gateway SMS', icon: 'fa-mobile-screen-button' }
+        ];
+
+        gatewayItems.forEach(function (item) {
+            if (document.getElementById(item.id)) return;
+            const li = document.createElement('li');
+            const a = document.createElement('a');
+            a.id = item.id;
+            a.href = item.href;
+            a.innerHTML = '<i class="fas ' + item.icon + '"></i> ' + item.label;
+            li.appendChild(a);
+            menuList.appendChild(li);
+        });
+    }
+
     function createNavigation() {
         if (document.getElementById('apk-bottom-nav')) return;
 
@@ -97,6 +118,7 @@
     }
 
     function updateNavigation() {
+        ensureGatewayMenuItems();
         const nav = document.getElementById('apk-bottom-nav');
         if (!nav) return;
 

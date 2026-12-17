@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Enrolar Gateway SMS</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 16px; background: #0f172a; color: #f8fafc; }
+    .top-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+    video { width: 100%; max-width: 420px; border-radius: 12px; background: #000; display: block; }
+    button { padding: 10px 16px; border-radius: 8px; border: none; background: #2563eb; color: #fff; font-weight: 600; margin-top: 10px; cursor: pointer; }
+    .btn-back { background: #334155; margin-top: 0; }
+    .status { margin-top: 12px; padding: 10px; border-radius: 8px; background: #1e293b; }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <h2 style="margin:0;">Enrolamiento QR</h2>
+    <button id="btn-back-idealandia" type="button" class="btn-back">Volver a Idealandia</button>
+  </div>
+  <video id="qr-video" autoplay playsinline></video>
+  <div>
+    <button id="btn-scan" type="button">Iniciar cámara QR</button>
+  </div>
+  <div id="status" class="status">Esperando escaneo de QR temporal...</div>
+
+  <script src="gateway-enroll.js"></script>
+  <script>
+    (function () {
+      const video = document.getElementById('qr-video');
+      const statusEl = document.getElementById('status');
+      const btnScan = document.getElementById('btn-scan');
+      const btnBack = document.getElementById('btn-back-idealandia');
+      let stream = null;
+      let scanning = false;
+
+      function stopCamera() {
+        scanning = false;
+        if (stream) {
+          stream.getTracks().forEach((t) => t.stop());
+          stream = null;
+        }
+      }
+
+      function navigateBackToIdealandia() {
+        stopCamera();
+        window.location.replace('index.html');
+      }
+
+      if (btnBack) {
+        btnBack.addEventListener('click', navigateBackToIdealandia);
+      }
+
+      window.addEventListener('pagehide', stopCamera);
+
+      btnScan.addEventListener('click', async () => {
+        if (!('BarcodeDetector' in window)) {
+          statusEl.textContent = 'BarcodeDetector no soportado en este WebView.';
+          return;
+        }
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+          video.srcObject = stream;
+          scanning = true;
+          statusEl.textContent = 'Apunta la cámara al QR temporal...';
+          const detector = new BarcodeDetector({ formats: ['qr_code'] });
+
+          const tick = async () => {
+            if (!scanning) return;
+            try {
+              const codes = await detector.detect(video);
+              if (codes && codes.length > 0 && codes[0].rawValue) {
+                const raw = codes[0].rawValue;
+                stopCamera();
+                statusEl.textContent = 'Procesando enrolamiento HTTPS...';
+                const out = await window.GatewayQrEnroll.submitQrToNative(raw, { simulatedDebugOnly: false });
+                statusEl.textContent = out.ok
+                  ? 'Dispositivo enrolado y almacenado en AndroidKeyStore.'
+                  : ('Error (' + out.code + '): ' + out.message);
+                return;
+              }
+            } catch (_e) {}
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        } catch (err) {
+          statusEl.textContent = 'No se pudo abrir la cámara: ' + (err && err.message ? err.message : 'Permiso denegado');
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

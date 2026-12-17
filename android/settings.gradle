@@ -1,4 +1,10 @@
 include ':app'
+include ':gwcallbacktest'
+project(':gwcallbacktest').projectDir = new File('./gwcallbacktest/')
+include ':gwoutboxtest'
+project(':gwoutboxtest').projectDir = new File('./gwoutboxtest/')
+include ':gwstandalone'
+project(':gwstandalone').projectDir = new File('./gwstandalone/')
 include ':capacitor-cordova-android-plugins'
 project(':capacitor-cordova-android-plugins').projectDir = new File('./capacitor-cordova-android-plugins/')
 

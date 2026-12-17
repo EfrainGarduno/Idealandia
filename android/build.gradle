@@ -8,7 +8,7 @@ buildscript {
     }
     dependencies {
         classpath 'com.android.tools.build:gradle:8.13.0'
-        classpath 'com.google.gms:google-services:4.4.4'
+        // F10.4/E2: retirado el classpath com.google.gms:google-services (inerte, sin Firebase).
 
         // NOTE: Do not place your application dependencies here; they belong
         // in the individual module build.gradle files
@@ -21,6 +21,10 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+    }
+    configurations.matching { it.name.contains("AndroidTest") }.configureEach {
+        exclude group: "org.jetbrains.kotlin", module: "kotlin-stdlib-jdk7"
+        exclude group: "org.jetbrains.kotlin", module: "kotlin-stdlib-jdk8"
     }
 }
 
