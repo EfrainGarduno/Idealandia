@@ -177,6 +177,32 @@ async function runTests() {
         assert.ok(failPool.calls.includes('beginTransaction'));
         assert.ok(failPool.calls.includes('rollback'), 'Debe ejecutarse rollback si falla la auditoría');
         assert.ok(!failPool.calls.includes('commit'), 'No debe ejecutarse commit si falla la auditoría');
+
+        // Atomicidad en eliminarColaMensajes
+        const failColaPool = createMockPool((sql) => {
+            if (sql.includes('FROM sms_gateway_cola WHERE id = ?')) {
+                return [[{ id: 22, estado: 'CANCELADO', es_prueba: 1, destinatario_e164: '5512345678' }]];
+            }
+            if (sql.includes('INSERT INTO sms_gateway_auditoria')) {
+                throw new Error('Simulated cola audit INSERT failure');
+            }
+            return [{ affectedRows: 1 }];
+        });
+        const gwColaFail = createSmsGatewayService({ pool: failColaPool });
+        await assert.rejects(
+            () => gwColaFail.eliminarColaMensajes([22], 7, '127.0.0.1'),
+            /Simulated cola audit INSERT failure/
+        );
+        assert.ok(failColaPool.calls.includes('beginTransaction'));
+        assert.ok(failColaPool.calls.includes('rollback'), 'Debe ejecutarse rollback en eliminarColaMensajes si falla la auditoría');
+        assert.ok(!failColaPool.calls.includes('commit'), 'No debe ejecutarse commit en eliminarColaMensajes si falla la auditoría');
+
+        // Validación directa de registrarAuditoria: rechazar undefined, null, '' y '   '
+        for (const badEvt of [undefined, null, '', '   ']) {
+            await assert.rejects(
+                () => gwFail.registrarAuditoria(null, { eventoTipo: badEvt, actorTipo: 'ADMIN' })
+            );
+        }
     }
 
     console.log('✓ test_gateway_qr_ambiente_y_eliminacion.js: todas las aserciones pasaron');

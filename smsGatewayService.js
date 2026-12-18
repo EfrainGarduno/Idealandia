@@ -4193,6 +4193,7 @@ function createSmsGatewayService({
         cancelarCola,
         consultarAuditoria,
         getEstadoGatewayResumen,
+        registrarAuditoria,
         eliminarDispositivos,
         eliminarColaMensajes
     };
