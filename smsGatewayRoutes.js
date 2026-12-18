@@ -532,6 +532,10 @@ function registerSmsGatewayRoutes(app, {
             const resultado = await smsGatewayService.eliminarColaMensajes([req.params.id], req.userId, getClientIp(req));
             return res.json({ success: true, ...resultado });
         } catch (err) {
+            console.error('[SmsGateway] Error eliminando mensaje de cola SMS:', err);
+            if (!err.statusCode && (err.sqlMessage || err.message)) {
+                return res.status(500).json({ error: `Error al eliminar mensaje de cola SMS: ${err.sqlMessage || err.message}`, code: err.code || 'DELETE_COLA_ERROR' });
+            }
             return handleGatewayError(res, err, 'Error al eliminar mensaje de cola SMS.');
         }
     });
@@ -542,6 +546,10 @@ function registerSmsGatewayRoutes(app, {
             const resultado = await smsGatewayService.eliminarColaMensajes(ids, req.userId, getClientIp(req));
             return res.json({ success: true, ...resultado });
         } catch (err) {
+            console.error('[SmsGateway] Error eliminando mensajes de cola SMS en lote:', err);
+            if (!err.statusCode && (err.sqlMessage || err.message)) {
+                return res.status(500).json({ error: `Error al eliminar mensajes de cola SMS seleccionados: ${err.sqlMessage || err.message}`, code: err.code || 'DELETE_COLA_BATCH_ERROR' });
+            }
             return handleGatewayError(res, err, 'Error al eliminar mensajes de cola SMS seleccionados.');
         }
     });

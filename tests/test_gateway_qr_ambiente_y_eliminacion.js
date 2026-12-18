@@ -120,8 +120,8 @@ async function runTests() {
                 return [[{ total: params[0] === 2 ? 3 : 0 }]];
             }
             if (sql.includes('FROM sms_gateway_cola WHERE id = ?')) {
-                if (params[0] === 20) return [[{ id: 20, estado: 'ENTREGADO', es_prueba: 0, telefono_destino: '5512345678' }]];
-                if (params[0] === 21) return [[{ id: 21, estado: 'CANCELADO', es_prueba: 1, telefono_destino: '5512345678' }]];
+                if (params[0] === 20) return [[{ id: 20, estado: 'ENTREGADO', es_prueba: 0, destinatario_e164: '5512345678' }]];
+                if (params[0] === 21) return [[{ id: 21, estado: 'CANCELADO', es_prueba: 1, destinatario_e164: '5512345678' }]];
                 return [[]];
             }
             if (sql.includes('INSERT INTO sms_gateway_auditoria')) {

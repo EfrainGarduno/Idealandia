@@ -4107,7 +4107,7 @@ function createSmsGatewayService({
             await conn.beginTransaction();
             for (const id of ids) {
                 const [rows] = await conn.query(
-                    'SELECT id, estado, es_prueba, telefono_destino FROM sms_gateway_cola WHERE id = ? FOR UPDATE',
+                    'SELECT id, estado, es_prueba, destinatario_e164 FROM sms_gateway_cola WHERE id = ? FOR UPDATE',
                     [id]
                 );
                 if (!rows.length) {
