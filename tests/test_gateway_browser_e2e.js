@@ -163,6 +163,13 @@ async function run() {
     await page.locator('#notif-gw-cola-bulk-toolbar .notif-toolbar-select-all').evaluate(el => { el.checked = true; el.dispatchEvent(new Event('change', { bubbles: true })); });
     assert.strictEqual(await page.locator('#notif-gw-cola-bulk-toolbar .notif-bulk-count').textContent(), 'Seleccionados: 2');
 
+    // Verificar Auditoría del Gateway (solo lectura y sin 'undefined' en Evento)
+    await page.evaluate(() => window.switchGatewaySubTab('auditoria'));
+    assert.strictEqual(await page.locator('#admin-notif-gw-panel-auditoria').evaluate(el => el.style.display), 'block');
+    const audText = await page.locator('#admin-notif-gw-auditoria-tbody').textContent();
+    assert.ok(audText.includes('DISPOSITIVO_ENROLADO'), 'Debe mostrar el evento de auditoría');
+    assert.ok(!audText.includes('undefined'), 'No debe mostrar undefined en Auditoría del Gateway');
+
     // Verificar Auditoría de Envíos (Pruebas y Auditoría)
     await page.evaluate(async () => {
         if (typeof window.loadNotificacionesHistorial === 'function') {

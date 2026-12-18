@@ -8220,7 +8220,7 @@ async function loadGatewayAuditoria() {
             const detailStr = r.detalle ? (typeof r.detalle === 'string' ? r.detalle : JSON.stringify(r.detalle)) : '-';
             tr.innerHTML = `
                 <td style="font-size:0.8rem;white-space:nowrap;">${formatNotifFecha(r.created_at)}</td>
-                <td><code>${escapeHTML(r.evento_tipo)}</code></td>
+                <td><code>${escapeHTML(r.evento_tipo || r.evento || '-')}</code></td>
                 <td style="font-size:0.8rem;">${escapeHTML(r.actor_tipo)} ${r.actor_id ? `(${escapeHTML(r.actor_id)})` : ''}</td>
                 <td style="font-size:0.8rem;">Disp: ${r.dispositivo_id ?? '-'} | Cola: ${r.cola_id ?? '-'}</td>
                 <td style="font-size:0.8rem;"><code>${escapeHTML(r.ip_origen || '-')}</code></td>
