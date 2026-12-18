@@ -150,6 +150,33 @@ async function runTests() {
         assert.strictEqual(auditInserts[1][3], 'COLA_PRUEBA_ELIMINADA');
         assert.strictEqual(auditInserts[1][5], '7');
         assert.strictEqual(auditInserts[1][7], '127.0.0.1');
+
+        // Verificar que nunca se ejecutó UPDATE ni DELETE sobre sms_gateway_auditoria
+        const audMutaciones = pool.calls.filter(c => typeof c === 'object' && /(UPDATE|DELETE)\s+.*sms_gateway_auditoria/i.test(c.sql));
+        assert.strictEqual(audMutaciones.length, 0, 'No debe haber UPDATE ni DELETE sobre sms_gateway_auditoria');
+    }
+
+    // 4. Atomicidad: si falla INSERT INTO sms_gateway_auditoria, debe ejecutarse rollback
+    {
+        const failPool = createMockPool((sql, params) => {
+            if (sql.includes('FROM sms_gateway_dispositivos WHERE id = ?')) {
+                return [[{ id: 4, device_uuid: 'u4', nombre: 'RollbackTest', estado: 'REVOCADO' }]];
+            }
+            if (sql.includes('INFORMATION_SCHEMA.TABLES')) return [[{ total: 0 }]];
+            if (sql.includes('FROM sms_gateway_cola') && sql.includes('COUNT(*)')) return [[{ total: 0 }]];
+            if (sql.includes('INSERT INTO sms_gateway_auditoria')) {
+                throw new Error('Simulated audit INSERT failure');
+            }
+            return [{ affectedRows: 1 }];
+        });
+        const gwFail = createSmsGatewayService({ pool: failPool });
+        await assert.rejects(
+            () => gwFail.eliminarDispositivos([4], 7, '127.0.0.1'),
+            /Simulated audit INSERT failure/
+        );
+        assert.ok(failPool.calls.includes('beginTransaction'));
+        assert.ok(failPool.calls.includes('rollback'), 'Debe ejecutarse rollback si falla la auditoría');
+        assert.ok(!failPool.calls.includes('commit'), 'No debe ejecutarse commit si falla la auditoría');
     }
 
     console.log('✓ test_gateway_qr_ambiente_y_eliminacion.js: todas las aserciones pasaron');
