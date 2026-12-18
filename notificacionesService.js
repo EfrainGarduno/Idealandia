@@ -1479,6 +1479,123 @@ function createNotificacionesService({
         };
     }
 
+    function normalizeIdsList(rawIds) {
+        if (!Array.isArray(rawIds)) return [];
+        const seen = new Set();
+        const out = [];
+        for (const item of rawIds) {
+            const n = Number(item);
+            if (Number.isInteger(n) && n > 0 && !seen.has(n)) {
+                seen.add(n);
+                out.push(n);
+            }
+        }
+        return out;
+    }
+
+    async function eliminarPlantillas(rawIds, actorUserId = null) {
+        const ids = normalizeIdsList(rawIds);
+        if (!ids.length) {
+            const err = new Error('Debe proporcionar al menos un ID válido de plantilla.');
+            err.statusCode = 400;
+            throw err;
+        }
+        const conn = await pool.getConnection();
+        const eliminados = [];
+        const bloqueados = [];
+        const no_encontrados = [];
+        try {
+            await conn.beginTransaction();
+            for (const id of ids) {
+                const [rows] = await conn.query(
+                    'SELECT id, evento_id, canal, nombre FROM notificaciones_plantillas WHERE id = ? FOR UPDATE',
+                    [id]
+                );
+                if (!rows.length) {
+                    no_encontrados.push(id);
+                    continue;
+                }
+                const row = rows[0];
+                await conn.query('DELETE FROM notificaciones_plantillas WHERE id = ?', [id]);
+                eliminados.push({ id, evento_id: row.evento_id, canal: row.canal, nombre: row.nombre });
+            }
+            await conn.commit();
+            return {
+                eliminados,
+                bloqueados,
+                no_encontrados,
+                resumen: {
+                    total_solicitados: ids.length,
+                    total_eliminados: eliminados.length,
+                    total_bloqueados: bloqueados.length,
+                    total_no_encontrados: no_encontrados.length
+                },
+                actor_usuario_id: actorUserId || null,
+                ejecutado_en: new Date().toISOString()
+            };
+        } catch (err) {
+            try { await conn.rollback(); } catch (_) {}
+            throw err;
+        } finally {
+            conn.release();
+        }
+    }
+
+    async function eliminarHistorialPruebas(rawIds, actorUserId = null) {
+        const ids = normalizeIdsList(rawIds);
+        if (!ids.length) {
+            const err = new Error('Debe proporcionar al menos un ID válido de historial.');
+            err.statusCode = 400;
+            throw err;
+        }
+        const conn = await pool.getConnection();
+        const eliminados = [];
+        const bloqueados = [];
+        const no_encontrados = [];
+        try {
+            await conn.beginTransaction();
+            for (const id of ids) {
+                const [rows] = await conn.query(
+                    'SELECT id, canal, estado, es_prueba FROM notificaciones_historial WHERE id = ? FOR UPDATE',
+                    [id]
+                );
+                if (!rows.length) {
+                    no_encontrados.push(id);
+                    continue;
+                }
+                const row = rows[0];
+                if (Number(row.es_prueba) !== 1) {
+                    bloqueados.push({
+                        id,
+                        motivo: 'Registro histórico operativo protegido para trazabilidad y auditoría; solo se pueden eliminar registros de prueba.'
+                    });
+                    continue;
+                }
+                await conn.query('DELETE FROM notificaciones_historial WHERE id = ?', [id]);
+                eliminados.push({ id, canal: row.canal, estado: row.estado });
+            }
+            await conn.commit();
+            return {
+                eliminados,
+                bloqueados,
+                no_encontrados,
+                resumen: {
+                    total_solicitados: ids.length,
+                    total_eliminados: eliminados.length,
+                    total_bloqueados: bloqueados.length,
+                    total_no_encontrados: no_encontrados.length
+                },
+                actor_usuario_id: actorUserId || null,
+                ejecutado_en: new Date().toISOString()
+            };
+        } catch (err) {
+            try { await conn.rollback(); } catch (_) {}
+            throw err;
+        } finally {
+            conn.release();
+        }
+    }
+
     return {
         providers,
         getEstadoProveedores,
@@ -1496,7 +1613,9 @@ function createNotificacionesService({
         eliminarDestinatario,
         listarPlantillas,
         guardarPlantilla,
-        consultarHistorial
+        eliminarPlantillas,
+        consultarHistorial,
+        eliminarHistorialPruebas
     };
 }
 

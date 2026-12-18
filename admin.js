@@ -6905,6 +6905,196 @@ async function confirmarEliminarNotifDestinatario(dest) {
     }
 }
 
+function initNotifTableBulkDelete({
+    tableSelector,
+    toolbarId,
+    rows,
+    getId,
+    isDeletable,
+    getProtectedReason,
+    getLabel,
+    dependencyNote,
+    endpointSingle,
+    endpointBulk,
+    canDelete,
+    onDeleted,
+    appendActionCell = false
+}) {
+    const tbody = document.querySelector(tableSelector);
+    if (!tbody) return;
+    const table = tbody.closest('table');
+    if (!table) return;
+
+    const theadRow = table.querySelector('thead tr');
+    if (theadRow && !theadRow.querySelector('th.notif-bulk-th')) {
+        const th = document.createElement('th');
+        th.className = 'notif-bulk-th';
+        th.style.width = '36px';
+        th.style.textAlign = 'center';
+        th.innerHTML = '<input type="checkbox" class="notif-bulk-select-all" title="Seleccionar todos visibles">';
+        theadRow.insertBefore(th, theadRow.firstChild);
+    }
+    if (appendActionCell && theadRow && !theadRow.querySelector('th.notif-bulk-action-th')) {
+        const thAct = document.createElement('th');
+        thAct.className = 'notif-bulk-action-th';
+        thAct.style.textAlign = 'center';
+        thAct.textContent = 'Acciones';
+        theadRow.appendChild(thAct);
+    }
+
+    let toolbar = document.getElementById(toolbarId);
+    if (!toolbar) {
+        toolbar = document.createElement('div');
+        toolbar.id = toolbarId;
+        toolbar.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0;padding:8px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;flex-wrap:wrap;';
+        toolbar.innerHTML = `
+            <div style="display:flex;align-items:center;gap:10px;">
+                <label style="display:flex;align-items:center;gap:6px;font-size:0.85rem;color:#334155;cursor:pointer;margin:0;">
+                    <input type="checkbox" class="notif-toolbar-select-all">
+                    <span>Seleccionar todos visibles</span>
+                </label>
+                <span class="notif-bulk-count" style="font-size:0.82rem;color:#475569;font-weight:600;">Seleccionados: 0</span>
+            </div>
+            <button type="button" class="btn-secondary notif-bulk-delete-btn" disabled style="background:#fee2e2;color:#991b1b;border:1px solid #fecaca;padding:6px 12px;border-radius:6px;font-size:0.83rem;font-weight:600;cursor:pointer;">
+                <i class="fas fa-trash"></i> Eliminar seleccionados (0)
+            </button>
+        `;
+        const wrapper = table.parentElement;
+        if (wrapper) wrapper.insertBefore(toolbar, table);
+    }
+
+    const selectedIds = new Set();
+    const trList = Array.from(tbody.querySelectorAll('tr'));
+    const selectAllHeader = theadRow ? theadRow.querySelector('.notif-bulk-select-all') : null;
+    const selectAllToolbar = toolbar.querySelector('.notif-toolbar-select-all');
+    const countEl = toolbar.querySelector('.notif-bulk-count');
+    const bulkBtn = toolbar.querySelector('.notif-bulk-delete-btn');
+
+    function syncBulkUi() {
+        const count = selectedIds.size;
+        if (countEl) countEl.textContent = `Seleccionados: ${count}`;
+        if (bulkBtn) {
+            bulkBtn.disabled = !canDelete || count === 0;
+            bulkBtn.innerHTML = `<i class="fas fa-trash"></i> Eliminar seleccionados (${count})`;
+        }
+        const checkables = Array.from(tbody.querySelectorAll('input.notif-row-checkbox:not(:disabled)'));
+        const allChecked = checkables.length > 0 && checkables.every(cb => cb.checked);
+        if (selectAllHeader) selectAllHeader.checked = allChecked;
+        if (selectAllToolbar) selectAllToolbar.checked = allChecked;
+    }
+
+    async function ejecutarEliminacion(idsToDelete, isBulk) {
+        if (!canDelete) {
+            if (window.showModal) window.showModal(STANDARD_UNAUTHORIZED_MESSAGE);
+            return;
+        }
+        if (!idsToDelete.length) return;
+        const msg = isBulk
+            ? `¿Eliminar ${idsToDelete.length} registro(s) seleccionado(s)?\n\n${dependencyNote}`
+            : `¿Eliminar el registro #${idsToDelete[0]}?\n\n${dependencyNote}`;
+        const ok = window.showConfirm
+            ? await window.showConfirm(msg, { title: 'Confirmar eliminación', confirmText: 'Eliminar', cancelText: 'Cancelar', confirmClass: 'custom-modal-btn danger' })
+            : window.confirm(msg);
+        if (!ok) return;
+
+        try {
+            const res = isBulk
+                ? await fetch(endpointBulk, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ids: idsToDelete })
+                })
+                : await fetch(endpointSingle(idsToDelete[0]), { method: 'DELETE' });
+            const data = await res.json();
+            if (!res.ok) return handleAdminError(res, data, 'Error al eliminar registros.');
+
+            const elimCount = (data.eliminados || []).length;
+            const bloqList = data.bloqueados || [];
+            let summary = `Eliminados: ${elimCount}.`;
+            if (bloqList.length > 0) {
+                summary += `\nBloqueados / protegidos (${bloqList.length}):\n` + bloqList.map(b => `- #${b.id}: ${b.motivo}`).join('\n');
+            }
+            if (window.showModal) window.showModal(summary);
+            if (typeof onDeleted === 'function') await onDeleted();
+        } catch (err) {
+            if (window.showModal) window.showModal('Error de red al eliminar registros.');
+        }
+    }
+
+    trList.forEach((tr, idx) => {
+        const row = rows[idx];
+        if (!row) return;
+        const id = getId(row);
+        const deletable = isDeletable(row);
+
+        const tdCheck = document.createElement('td');
+        tdCheck.style.textAlign = 'center';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.className = 'notif-row-checkbox';
+        cb.dataset.recordId = String(id);
+        tr.dataset.recordId = String(id);
+        cb.disabled = !deletable || !canDelete;
+        if (!deletable) cb.title = getProtectedReason(row);
+        cb.addEventListener('click', (e) => e.stopPropagation());
+        cb.addEventListener('change', () => {
+            if (cb.checked) selectedIds.add(id);
+            else selectedIds.delete(id);
+            syncBulkUi();
+        });
+        tdCheck.appendChild(cb);
+        tr.insertBefore(tdCheck, tr.firstChild);
+
+        let actionTd = appendActionCell ? document.createElement('td') : tr.lastElementChild;
+        if (appendActionCell) {
+            actionTd.style.textAlign = 'center';
+            tr.appendChild(actionTd);
+        }
+        if (actionTd) {
+            if (deletable) {
+                const delBtn = createAdminActionButton({
+                    type: 'delete',
+                    icon: 'fas fa-trash',
+                    title: `Eliminar ${getLabel(row)}`,
+                    disabled: !canDelete,
+                    onClick: () => ejecutarEliminacion([id], false)
+                });
+                actionTd.appendChild(delBtn);
+            } else {
+                const badge = document.createElement('span');
+                badge.title = getProtectedReason(row);
+                badge.style.cssText = 'display:inline-block;margin-left:4px;padding:2px 6px;border-radius:6px;background:#f1f5f9;color:#64748b;font-size:0.72rem;font-weight:600;';
+                badge.textContent = 'Protegido';
+                actionTd.appendChild(badge);
+            }
+        }
+    });
+
+    function toggleAll(checked) {
+        const checkables = Array.from(tbody.querySelectorAll('input.notif-row-checkbox:not(:disabled)'));
+        selectedIds.clear();
+        checkables.forEach((cb) => {
+            cb.checked = checked;
+            if (checked) {
+                const recId = Number(cb.dataset.recordId);
+                if (Number.isInteger(recId) && recId > 0) selectedIds.add(recId);
+            }
+        });
+        syncBulkUi();
+    }
+
+    if (selectAllHeader) {
+        selectAllHeader.onclick = (e) => { e.stopPropagation(); };
+        selectAllHeader.onchange = () => toggleAll(selectAllHeader.checked);
+    }
+    if (selectAllToolbar) {
+        selectAllToolbar.onclick = (e) => { e.stopPropagation(); };
+        selectAllToolbar.onchange = () => toggleAll(selectAllToolbar.checked);
+    }
+    if (bulkBtn) bulkBtn.onclick = () => ejecutarEliminacion(Array.from(selectedIds), true);
+    syncBulkUi();
+}
+
 async function loadNotificacionesPlantillas() {
     const tbody = document.getElementById('admin-notif-plantillas-tbody');
     if (!tbody) return;
@@ -6957,6 +7147,20 @@ async function loadNotificacionesPlantillas() {
             `;
             tr.appendChild(actionCell);
             tbody.appendChild(tr);
+        });
+        initNotifTableBulkDelete({
+            tableSelector: '#admin-notif-plantillas-tbody',
+            toolbarId: 'notif-plantillas-bulk-toolbar',
+            rows: notifPlantillasCache,
+            getId: tpl => Number(tpl.id),
+            isDeletable: () => true,
+            getProtectedReason: () => '',
+            getLabel: tpl => `plantilla ${tpl.evento_nombre || tpl.id}`,
+            dependencyNote: 'Se eliminará la plantilla seleccionada sin afectar eventos ni historial.',
+            endpointSingle: id => `/api/admin/notificaciones/plantillas/${id}`,
+            endpointBulk: '/api/admin/notificaciones/plantillas/eliminar-lote',
+            canDelete: allowUpdate,
+            onDeleted: loadNotificacionesPlantillas
         });
     } catch (err) {
         console.error('Error cargando plantillas:', err);
@@ -7048,6 +7252,21 @@ async function loadNotificacionesHistorial() {
                 <td style="font-size:0.82rem;color:#475569;max-width:260px;">${escapeHTML(detailTxt)}</td>
             `;
             tbody.appendChild(tr);
+        });
+        initNotifTableBulkDelete({
+            tableSelector: '#admin-notif-historial-tbody',
+            toolbarId: 'notif-historial-bulk-toolbar',
+            rows,
+            getId: r => Number(r.id),
+            isDeletable: r => Number(r.es_prueba) === 1,
+            getProtectedReason: () => 'Registro histórico operativo protegido para trazabilidad y auditoría.',
+            getLabel: r => `registro #${r.id}`,
+            dependencyNote: 'Solo se eliminarán registros de prueba (es_prueba=1). Los registros operativos reales están protegidos.',
+            endpointSingle: id => `/api/admin/notificaciones/historial/${id}`,
+            endpointBulk: '/api/admin/notificaciones/historial/eliminar-lote',
+            canDelete: canNotif('notificaciones.update'),
+            onDeleted: loadNotificacionesHistorial,
+            appendActionCell: true
         });
     } catch (err) {
         console.error('Error cargando historial:', err);
@@ -7421,6 +7640,20 @@ async function loadGatewayDispositivos() {
             tr.appendChild(actionCell);
             tbody.appendChild(tr);
         });
+        initNotifTableBulkDelete({
+            tableSelector: '#admin-notif-gw-dispositivos-tbody',
+            toolbarId: 'notif-gw-dispositivos-bulk-toolbar',
+            rows: list,
+            getId: d => Number(d.id),
+            isDeletable: d => d.estado !== 'ACTIVO',
+            getProtectedReason: () => 'Dispositivo ACTIVO o con historial operativo protegido.',
+            getLabel: d => `dispositivo ${d.nombre || d.id}`,
+            dependencyNote: 'Se eliminarán enrolamientos pendientes asociados. Dispositivos ACTIVOS o con historial de envíos reales están protegidos.',
+            endpointSingle: id => `/api/admin/notificaciones/gateway/dispositivos/${id}`,
+            endpointBulk: '/api/admin/notificaciones/gateway/dispositivos/eliminar-lote',
+            canDelete: canNotif('notificaciones.gateway.manage'),
+            onDeleted: loadNotificacionesGateway
+        });
     } catch (err) {
         console.error('Error cargando dispositivos Gateway:', err);
     }
@@ -7539,28 +7772,152 @@ async function configurarPermisoEnvioGateway(id, conceder, nombre) {
     }
 }
 
-function mostrarGwEnrollPayload(payloadJson) {
-    const wrap = document.getElementById('admin-notif-gw-enroll-payload-wrap');
-    const ta = document.getElementById('admin-notif-gw-enroll-payload');
-    if (wrap && ta) {
-        ta.value = payloadJson;
-        wrap.style.display = 'block';
-        ta.focus();
-        if (typeof ta.select === 'function') ta.select();
+let gwEnrollPollingTimer = null;
+let gwEnrollCountdownTimer = null;
+
+function detenerGwEnrollTimers() {
+    if (gwEnrollPollingTimer) {
+        clearInterval(gwEnrollPollingTimer);
+        gwEnrollPollingTimer = null;
     }
-    if (window.showModal) window.showModal('Payload QR de enrolamiento generado. Copia el JSON, genera el QR y escanealo con la APK del teléfono. El token se muestra una sola vez.');
+    if (gwEnrollCountdownTimer) {
+        clearInterval(gwEnrollCountdownTimer);
+        gwEnrollCountdownTimer = null;
+    }
+}
+
+function limpiarGwEnrollModal() {
+    detenerGwEnrollTimers();
+    const existing = document.getElementById('gw-enroll-qr-modal-overlay');
+    if (existing) {
+        const qrContainer = existing.querySelector('#gw-enroll-qr-code');
+        if (qrContainer) qrContainer.innerHTML = '';
+        existing.remove();
+    }
+}
+
+function formatearTiempoRestanteGw(ms) {
+    if (ms <= 0) return '00:00';
+    const totalSec = Math.floor(ms / 1000);
+    const min = String(Math.floor(totalSec / 60)).padStart(2, '0');
+    const sec = String(totalSec % 60).padStart(2, '0');
+    return `${min}:${sec}`;
+}
+
+function mostrarGwEnrollQrModal({ payloadObj, deviceId, deviceName, expiresAt }) {
+    limpiarGwEnrollModal();
+
+    let payloadJson = JSON.stringify(payloadObj);
+    const overlay = document.createElement('div');
+    overlay.id = 'gw-enroll-qr-modal-overlay';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.72);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px;';
+
+    const card = document.createElement('div');
+    card.style.cssText = 'background:#ffffff;border-radius:14px;max-width:440px;width:100%;padding:24px;box-shadow:0 20px 50px rgba(0,0,0,0.28);text-align:center;color:#1e293b;font-family:inherit;';
+
+    const safeName = String(deviceName || 'Gateway').replace(/[<>&"]/g, '');
+    const safeUuid = String(payloadObj?.device_uuid || '').replace(/[<>&"]/g, '');
+
+    card.innerHTML = `
+        <h3 style="margin:0 0 6px 0;font-size:1.2rem;color:#0f172a;">Enrolar dispositivo Gateway SMS</h3>
+        <p style="margin:0 0 14px 0;font-size:0.9rem;color:#475569;"><strong>${safeName}</strong>${deviceId ? ` (#${deviceId})` : ''}<br><span style="font-size:0.78rem;color:#64748b;word-break:break-all;">${safeUuid}</span></p>
+        <div id="gw-enroll-qr-code" style="display:flex;justify-content:center;align-items:center;min-height:220px;margin:0 auto 14px auto;padding:12px;background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;"></div>
+        <p id="gw-enroll-qr-instruction" style="margin:0 0 8px 0;font-weight:600;color:#1e293b;font-size:0.95rem;">Escanea este código con la APK de Idealandia</p>
+        <p id="gw-enroll-qr-timer" style="margin:0 0 14px 0;font-size:0.88rem;color:#0369a1;font-weight:600;">Vigencia restante: --:--</p>
+        <div id="gw-enroll-qr-status" style="margin:0 0 16px 0;font-size:0.85rem;color:#64748b;">Esperando escaneo desde la APK...</div>
+        <button type="button" id="gw-enroll-qr-close-btn" class="custom-modal-btn secondary" style="min-width:120px;">Cerrar</button>
+    `;
+
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+
+    const qrContainer = card.querySelector('#gw-enroll-qr-code');
+    const timerEl = card.querySelector('#gw-enroll-qr-timer');
+    const statusEl = card.querySelector('#gw-enroll-qr-status');
+    const closeBtn = card.querySelector('#gw-enroll-qr-close-btn');
+
+    const cerrar = () => {
+        payloadJson = '';
+        limpiarGwEnrollModal();
+    };
+    closeBtn.addEventListener('click', cerrar);
+    overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) cerrar();
+    });
+
+    try {
+        if (typeof window.qrcode !== 'function') {
+            throw new Error('Biblioteca QR local no disponible.');
+        }
+        const qr = window.qrcode(0, 'M');
+        qr.addData(payloadJson);
+        qr.make();
+        qrContainer.innerHTML = qr.createSvgTag({ cellSize: 5, margin: 4, scalable: true });
+        const svg = qrContainer.querySelector('svg');
+        if (svg) {
+            svg.style.width = '220px';
+            svg.style.height = '220px';
+            svg.style.display = 'block';
+        }
+    } catch (err) {
+        qrContainer.innerHTML = '<div style="color:#b91c1c;font-size:0.9rem;padding:12px;">No se pudo generar el código QR localmente. Puedes intentarlo de nuevo generando un nuevo token desde Administración.</div>';
+        detenerGwEnrollTimers();
+        return;
+    }
+
+    const expMs = expiresAt ? new Date(expiresAt).getTime() : (Date.now() + 15 * 60 * 1000);
+    const updateCountdown = () => {
+        const remaining = expMs - Date.now();
+        if (remaining <= 0) {
+            detenerGwEnrollTimers();
+            payloadJson = '';
+            qrContainer.innerHTML = '<div style="color:#b91c1c;font-weight:600;padding:16px;">Código QR expirado</div>';
+            timerEl.textContent = 'El QR ya no es válido (token expirado).';
+            timerEl.style.color = '#b91c1c';
+            statusEl.textContent = 'Genera un nuevo token mediante «Nuevo dispositivo» o «Re-enrolar».';
+            return false;
+        }
+        timerEl.textContent = `Vigencia restante: ${formatearTiempoRestanteGw(remaining)}`;
+        return true;
+    };
+
+    if (updateCountdown()) {
+        gwEnrollCountdownTimer = setInterval(updateCountdown, 1000);
+
+        gwEnrollPollingTimer = setInterval(async () => {
+            if (!document.getElementById('gw-enroll-qr-modal-overlay')) {
+                detenerGwEnrollTimers();
+                return;
+            }
+            try {
+                const res = await fetch('/api/admin/notificaciones/gateway/dispositivos', { cache: 'no-store' });
+                if (!res.ok) return;
+                const data = await res.json();
+                const lista = Array.isArray(data.dispositivos) ? data.dispositivos : [];
+                const match = lista.find((d) => (deviceId && Number(d.id) === Number(deviceId)) || (safeUuid && d.device_uuid === safeUuid));
+                if (match && String(match.estado || '').toUpperCase() === 'ACTIVO') {
+                    payloadJson = '';
+                    detenerGwEnrollTimers();
+                    qrContainer.innerHTML = '<div style="color:#15803d;font-size:2.4rem;">✓</div>';
+                    timerEl.textContent = 'Dispositivo enrolado y activo';
+                    timerEl.style.color = '#15803d';
+                    statusEl.textContent = 'El dispositivo completó el enrolamiento correctamente.';
+                    statusEl.style.color = '#15803d';
+                    await loadNotificacionesGateway();
+                }
+            } catch (_) {
+                // Ignorar errores transitorios de red durante el polling
+            }
+        }, 3000);
+    }
 }
 
 function pedirGwApiBaseUrl() {
-    const origin = (window.location && window.location.origin && window.location.origin !== 'null') ? window.location.origin : '';
-    if (window.showModal) window.showModal(`La api_base_url para el payload QR es: ${origin}. Copia este valor al generar el código QR con el dispositivo.`);
-    return origin;
+    return (window.location && window.location.origin && window.location.origin !== 'null') ? window.location.origin : '';
 }
 
 function pedirNombreGatewayDispositivo() {
-    const nombre = 'Gateway';
-    if (window.showModal) window.showModal(`El nombre del nuevo dispositivo Gateway es: ${nombre}.`);
-    return nombre;
+    return 'Gateway';
 }
 
 async function crearGatewayDispositivo() {
@@ -7570,11 +7927,6 @@ async function crearGatewayDispositivo() {
     }
     const nombre = await pedirNombreGatewayDispositivo();
     if (!nombre) return;
-    const apiBaseUrl = pedirGwApiBaseUrl();
-    if (!apiBaseUrl || !apiBaseUrl.toLowerCase().startsWith('https://')) {
-        if (window.showModal) window.showModal('La api_base_url debe ser una URL HTTPS válida.');
-        return;
-    }
     try {
         const res = await fetch('/api/admin/notificaciones/gateway/dispositivos', {
             method: 'POST',
@@ -7583,12 +7935,22 @@ async function crearGatewayDispositivo() {
         });
         const data = await res.json();
         if (!res.ok) return handleAdminError(res, data, 'Error al crear dispositivo Gateway.');
+        const apiBaseUrl = (data.api_base_url || '').trim();
+        if (!apiBaseUrl || !apiBaseUrl.toLowerCase().startsWith('https://')) {
+            if (window.showModal) window.showModal('No se recibió una URL HTTPS válida para el ambiente actual. Verifica la configuración del servidor.');
+            return;
+        }
         const disp = data.dispositivo || {};
-        mostrarGwEnrollPayload(JSON.stringify({
-            api_base_url: apiBaseUrl.replace(/\/+$/, ''),
-            device_uuid: disp.device_uuid,
-            enrollment_token: disp.enrollment_token
-        }));
+        mostrarGwEnrollQrModal({
+            payloadObj: {
+                api_base_url: apiBaseUrl.replace(/\/+$/, ''),
+                device_uuid: disp.device_uuid,
+                enrollment_token: disp.enrollment_token
+            },
+            deviceId: disp.id,
+            deviceName: disp.nombre || nombre.trim(),
+            expiresAt: disp.enrollment_token_expires_at || data.enrollment_token_expires_at
+        });
         await loadNotificacionesGateway();
     } catch (err) {
         if (window.showModal) window.showModal('Error de red al crear dispositivo Gateway.');
@@ -7677,11 +8039,6 @@ async function rotarSecretoGatewayDispositivo(id, nombre) {
         cancelText: 'Cancelar',
         confirmClass: 'custom-modal-btn warning'
     })) return;
-    const apiBaseUrl = pedirGwApiBaseUrl();
-    if (!apiBaseUrl || !apiBaseUrl.toLowerCase().startsWith('https://')) {
-        if (window.showModal) window.showModal('La api_base_url debe ser una URL HTTPS válida.');
-        return;
-    }
     try {
         const res = await fetch(`/api/admin/notificaciones/gateway/dispositivos/${id}/rotar-secreto`, {
             method: 'POST',
@@ -7690,11 +8047,21 @@ async function rotarSecretoGatewayDispositivo(id, nombre) {
         });
         const data = await res.json();
         if (!res.ok) return handleAdminError(res, data, 'Error al solicitar re-enrolamiento del dispositivo Gateway.');
-        mostrarGwEnrollPayload(JSON.stringify({
-            api_base_url: apiBaseUrl.replace(/\/+$/, ''),
-            device_uuid: data.device_uuid,
-            enrollment_token: data.enrollment_token
-        }));
+        const apiBaseUrl = (data.api_base_url || '').trim();
+        if (!apiBaseUrl || !apiBaseUrl.toLowerCase().startsWith('https://')) {
+            if (window.showModal) window.showModal('No se recibió una URL HTTPS válida para el ambiente actual. Verifica la configuración del servidor.');
+            return;
+        }
+        mostrarGwEnrollQrModal({
+            payloadObj: {
+                api_base_url: apiBaseUrl.replace(/\/+$/, ''),
+                device_uuid: data.device_uuid,
+                enrollment_token: data.enrollment_token
+            },
+            deviceId: id,
+            deviceName: nombre,
+            expiresAt: data.enrollment_token_expires_at
+        });
         await loadNotificacionesGateway();
     } catch (err) {
         if (window.showModal) window.showModal('Error de red al solicitar re-enrolamiento del dispositivo Gateway.');
@@ -7763,6 +8130,20 @@ async function loadGatewayCola() {
             `;
             tr.appendChild(actionCell);
             tbody.appendChild(tr);
+        });
+        initNotifTableBulkDelete({
+            tableSelector: '#admin-notif-gw-cola-tbody',
+            toolbarId: 'notif-gw-cola-bulk-toolbar',
+            rows,
+            getId: c => Number(c.id),
+            isDeletable: c => Number(c.es_prueba) === 1 && !['EN_PROCESO', 'ASIGNADO'].includes(c.estado),
+            getProtectedReason: () => 'Registro operativo de envío SMS real o en proceso protegido para auditoría.',
+            getLabel: c => `mensaje #${c.id}`,
+            dependencyNote: 'Solo se eliminarán mensajes de prueba (es_prueba=1) que no estén en proceso. Los envíos reales están protegidos.',
+            endpointSingle: id => `/api/admin/notificaciones/gateway/cola/${id}`,
+            endpointBulk: '/api/admin/notificaciones/gateway/cola/eliminar-lote',
+            canDelete: canNotif('notificaciones.gateway.manage'),
+            onDeleted: loadNotificacionesGateway
         });
     } catch (err) {
         console.error('Error cargando cola Gateway:', err);
@@ -7839,7 +8220,7 @@ async function loadGatewayAuditoria() {
             const detailStr = r.detalle ? (typeof r.detalle === 'string' ? r.detalle : JSON.stringify(r.detalle)) : '-';
             tr.innerHTML = `
                 <td style="font-size:0.8rem;white-space:nowrap;">${formatNotifFecha(r.created_at)}</td>
-                <td><code>${escapeHTML(r.evento_tipo)}</code></td>
+                <td><code>${escapeHTML(r.evento_tipo || r.evento || '-')}</code></td>
                 <td style="font-size:0.8rem;">${escapeHTML(r.actor_tipo)} ${r.actor_id ? `(${escapeHTML(r.actor_id)})` : ''}</td>
                 <td style="font-size:0.8rem;">Disp: ${r.dispositivo_id ?? '-'} | Cola: ${r.cola_id ?? '-'}</td>
                 <td style="font-size:0.8rem;"><code>${escapeHTML(r.ip_origen || '-')}</code></td>
@@ -7852,7 +8233,35 @@ async function loadGatewayAuditoria() {
     }
 }
 
+function switchGatewaySubTab(tabName) {
+    const valid = ['dispositivos', 'cola', 'auditoria'];
+    const target = valid.includes(tabName) ? tabName : 'dispositivos';
+    valid.forEach((name) => {
+        const panel = document.getElementById(`admin-notif-gw-panel-${name}`);
+        if (panel) panel.style.display = name === target ? 'block' : 'none';
+    });
+    document.querySelectorAll('.admin-notif-gw-subtab-btn').forEach((btn) => {
+        const isActive = btn.getAttribute('data-gw-subtab') === target;
+        btn.classList.toggle('active', isActive);
+        btn.style.background = isActive ? '#2563eb' : '#f8fafc';
+        btn.style.color = isActive ? '#ffffff' : '#334155';
+        btn.style.borderColor = isActive ? '#2563eb' : '#cbd5e1';
+    });
+}
+
+function bindGatewaySubTabButtons() {
+    document.querySelectorAll('.admin-notif-gw-subtab-btn').forEach((btn) => {
+        if (btn.dataset.gwBound === '1') return;
+        btn.dataset.gwBound = '1';
+        btn.addEventListener('click', () => {
+            const tab = btn.getAttribute('data-gw-subtab');
+            switchGatewaySubTab(tab);
+        });
+    });
+}
+
 async function loadNotificacionesGateway() {
+    bindGatewaySubTabButtons();
     await Promise.all([
         loadGatewayDispositivos(),
         loadGatewayCola(),
@@ -7860,6 +8269,7 @@ async function loadNotificacionesGateway() {
     ]);
 }
 
+window.switchGatewaySubTab = switchGatewaySubTab;
 window.loadNotificacionesGateway = loadNotificacionesGateway;
 window.loadGatewayDispositivos = loadGatewayDispositivos;
 window.loadGatewayCola = loadGatewayCola;
