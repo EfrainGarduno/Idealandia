@@ -144,6 +144,12 @@ async function runTests() {
         assert.strictEqual(colaRes.bloqueados.length, 1);
         assert.strictEqual(colaRes.bloqueados[0].id, 20);
         assert.strictEqual(auditInserts.length, 2);
+        assert.strictEqual(auditInserts[0][3], 'DISPOSITIVO_ELIMINADO');
+        assert.strictEqual(auditInserts[0][5], '7');
+        assert.strictEqual(auditInserts[0][7], '127.0.0.1');
+        assert.strictEqual(auditInserts[1][3], 'COLA_PRUEBA_ELIMINADA');
+        assert.strictEqual(auditInserts[1][5], '7');
+        assert.strictEqual(auditInserts[1][7], '127.0.0.1');
     }
 
     console.log('✓ test_gateway_qr_ambiente_y_eliminacion.js: todas las aserciones pasaron');

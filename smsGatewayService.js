@@ -4056,15 +4056,15 @@ function createSmsGatewayService({
                 await registrarAuditoria(conn, {
                     dispositivoId: null,
                     colaId: null,
-                    actorUsuarioId: actorUserId || null,
+                    actorId: actorUserId || null,
                     actorTipo: 'ADMIN',
-                    evento: 'DISPOSITIVO_ELIMINADO',
+                    eventoTipo: 'DISPOSITIVO_ELIMINADO',
+                    ipOrigen: clientIp || null,
                     detalle: {
                         dispositivo_id: id,
                         device_uuid: dev.device_uuid,
                         nombre: dev.nombre,
-                        estado_previo: dev.estado,
-                        ip: clientIp || null
+                        estado_previo: dev.estado
                     }
                 });
                 eliminados.push({ id, nombre: dev.nombre, device_uuid: dev.device_uuid });
@@ -4133,13 +4133,13 @@ function createSmsGatewayService({
                 await registrarAuditoria(conn, {
                     dispositivoId: null,
                     colaId: null,
-                    actorUsuarioId: actorUserId || null,
+                    actorId: actorUserId || null,
                     actorTipo: 'ADMIN',
-                    evento: 'COLA_PRUEBA_ELIMINADA',
+                    eventoTipo: 'COLA_PRUEBA_ELIMINADA',
+                    ipOrigen: clientIp || null,
                     detalle: {
                         cola_id: id,
-                        estado_previo: row.estado,
-                        ip: clientIp || null
+                        estado_previo: row.estado
                     }
                 });
                 eliminados.push({ id, estado: row.estado });
